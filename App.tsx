@@ -32,6 +32,43 @@ const MOBILE_CONTENT_SCROLL_DURATION_MS = 500;
 const ADMIN_UNLOCK_STORAGE_KEY = 'dmh_admin_unlock';
 // Easy master toggle for the tutorial "HOW TO USE" helper.
 const ENABLE_HOW_TO_USE_TUTORIAL = false;
+const RAW_SCENE_WINDOW_PAIRS = 25;
+const SCENE_SUMMARY_MAX_CHARS = 1000;
+const SCENE_RAW_MAX_PAIRS_STORED = 120;
+
+const getSceneId = (chapterId: string, checkpointIndex: number) => `${chapterId}:${checkpointIndex}`;
+
+const compactSceneSummary = (current: string, pairs: Array<{ user: string; narrative: string }>) => {
+  if (pairs.length === 0) return current.slice(0, SCENE_SUMMARY_MAX_CHARS);
+  const compact = pairs
+    .map((pair) => `U:${pair.user.slice(0, 120)} | N:${pair.narrative.slice(0, 180)}`)
+    .join(" || ");
+  const merged = current ? `${current} || ${compact}` : compact;
+  return merged.slice(0, SCENE_SUMMARY_MAX_CHARS);
+};
+
+const appendSceneRawPair = (
+  state: GameState,
+  user: string,
+  narrative: string
+): Pick<GameState, "sceneRawLog" | "sceneSummary"> => {
+  const nextRaw = [...state.sceneRawLog, { user, narrative }].slice(-SCENE_RAW_MAX_PAIRS_STORED);
+  const overflowCount = Math.max(0, nextRaw.length - RAW_SCENE_WINDOW_PAIRS);
+  if (overflowCount === 0) return { sceneRawLog: nextRaw, sceneSummary: state.sceneSummary };
+  const overflow = nextRaw.slice(0, overflowCount);
+  const kept = nextRaw.slice(overflowCount);
+  return {
+    sceneRawLog: kept,
+    sceneSummary: compactSceneSummary(state.sceneSummary, overflow),
+  };
+};
+
+const resetSceneMemoryForScene = (chapterId: string, checkpointIndex: number) => ({
+  sceneId: getSceneId(chapterId, checkpointIndex),
+  sceneSummary: "",
+  sceneRawLog: [] as Array<{ user: string; narrative: string }>,
+  sceneEvents: [] as string[],
+});
 
 const getDemoPlaysCount = () => parseInt(localStorage.getItem(DEMO_STORAGE_KEY) || '0', 10);
 const incrementDemoPlays = () => localStorage.setItem(DEMO_STORAGE_KEY, String(getDemoPlaysCount() + 1));
@@ -68,7 +105,10 @@ const INITIAL_STATE: GameState = {
   inventory: ["King of Spades Card"],
   currentInjury: null,
   storySummary: "The subject woke up in a bathtub in the Starlight Motel with amnesia and is acting very confused as they regain consciousness, the year is 1972.",
-  checkpointNotes: "",
+  sceneId: getSceneId('chapter-intro', 0),
+  sceneSummary: "",
+  sceneRawLog: [],
+  sceneEvents: [],
   resources: { health: 15, focus: 10 },
   story: { chapterId: 'chapter-intro', checkpointIndex: 0, isChapterComplete: false },
   turnCount: 0,
@@ -188,7 +228,7 @@ const App: React.FC = () => {
                 : prev.resources,
             isGameOver: false,
             activePuzzle: undefined,
-            checkpointNotes: "",
+            ...resetSceneMemoryForScene(chapterId, checkpointIndex),
         };
     });
     if (jumpingPastIntro) {
@@ -325,7 +365,13 @@ const App: React.FC = () => {
               return;
           }
 
-          setGameState(data.state);
+          setGameState({
+              ...data.state,
+              sceneId: data.state.sceneId || getSceneId(data.state.story.chapterId, data.state.story.checkpointIndex),
+              sceneSummary: data.state.sceneSummary || "",
+              sceneRawLog: data.state.sceneRawLog || [],
+              sceneEvents: data.state.sceneEvents || [],
+          });
           setLastDirectorNote(data.state.lastDirectorNote || ""); // Restore director note
           
           const currentLog = data.log || [];
@@ -526,17 +572,23 @@ const App: React.FC = () => {
            return {
                ...currentState,
                story: { chapterId: nextChapter.id, checkpointIndex: 0, isChapterComplete: false },
-               activePuzzle: undefined
+               activePuzzle: undefined,
+               ...resetSceneMemoryForScene(nextChapter.id, 0),
            };
        } else {
            return {
                ...currentState,
                isGameOver: true,
-               story: { ...currentState.story, isChapterComplete: true }
+               story: { ...currentState.story, isChapterComplete: true },
+               ...resetSceneMemoryForScene(currentState.story.chapterId, currentState.story.checkpointIndex),
            };
        }
     }
-    return { ...currentState, story: { ...currentState.story, checkpointIndex: nextCheckpointIndex } };
+    return {
+      ...currentState,
+      story: { ...currentState.story, checkpointIndex: nextCheckpointIndex },
+      ...resetSceneMemoryForScene(currentState.story.chapterId, nextCheckpointIndex),
+    };
   };
 
   const executeTurn = async (inputText: string, currentState: GameState, currentLog: LogEntry[], isSystemEvent: boolean = false) => {
@@ -585,8 +637,13 @@ const App: React.FC = () => {
       const prevState = { ...currentState };
       let nextState = { ...currentState, lastDirectorNote: directorNote };
       nextState.turnCount = (nextState.turnCount || 0) + 1;
+      const currentSceneId = getSceneId(nextState.story.chapterId, nextState.story.checkpointIndex);
+      if (nextState.sceneId !== currentSceneId) {
+          nextState = { ...nextState, ...resetSceneMemoryForScene(nextState.story.chapterId, nextState.story.checkpointIndex) };
+      }
 
       const newEntries: LogEntry[] = [];
+      let shouldAdvance = false;
 
       if (response.systemUpdates) {
           const updates = response.systemUpdates;
@@ -611,13 +668,15 @@ const App: React.FC = () => {
           }
           if (updates.storySummaryUpdate) nextState.storySummary = updates.storySummaryUpdate;
 
-          if (updates.checkpointNotesUpdate !== undefined) {
-              // Only clear mid-scene if the AI is also advancing; otherwise preserve existing notes
-              if (updates.checkpointNotesUpdate === "" && !updates.advanceStory) {
-                  // AI tried to clear notes without advancing — preserve existing notes
+          if (updates.sceneSummaryUpdate !== undefined) {
+              if (updates.sceneSummaryUpdate === "" && !updates.advanceStory) {
+                  // Preserve scene summary if model tries to clear mid-scene.
               } else {
-                  nextState.checkpointNotes = updates.checkpointNotesUpdate.slice(0, 250);
+                  nextState.sceneSummary = updates.sceneSummaryUpdate.slice(0, SCENE_SUMMARY_MAX_CHARS);
               }
+          }
+          if (updates.sceneEventsAdd && updates.sceneEventsAdd.length > 0) {
+              nextState.sceneEvents = [...new Set([...(nextState.sceneEvents || []), ...updates.sceneEventsAdd])];
           }
 
           if (updates.currentInjury !== undefined) {
@@ -632,32 +691,35 @@ const App: React.FC = () => {
              if (add.length > 0) nextState.inventory = [...new Set([...nextState.inventory, ...add])];
           }
           
-          if (updates.advanceStory) {
-              // If AI advanced without writing a storySummaryUpdate, fold checkpoint notes in as a safety net
-              if (!updates.storySummaryUpdate && nextState.checkpointNotes) {
-                  nextState.storySummary = (nextState.storySummary + " " + nextState.checkpointNotes).slice(-600);
-              }
-              nextState.checkpointNotes = "";
-              const advancedState = advanceStoryCheckpoint(nextState);
-              if (advancedState.story.chapterId !== prevState.story.chapterId || advancedState.story.checkpointIndex !== prevState.story.checkpointIndex) {
-                  const chapter = CHAPTER_MAP.find(c => c.id === advancedState.story.chapterId);
-                  const checkpoint = chapter?.checkpoints[advancedState.story.checkpointIndex];
-                  if (checkpoint) {
-                      newEntries.push({
-                          id: `cp-${Date.now()}`,
-                          type: MessageType.SYSTEM,
-                          content: checkpoint.title,
-                          metadata: { alertLevel: 'checkpoint' }
-                      });
-                  }
-              }
-              nextState = advancedState;
-          }
+          if (updates.advanceStory) shouldAdvance = true;
       }
 
       const narrativeText = response.narrativeSegment;
       if (narrativeText && narrativeText.toUpperCase() !== "SILENCE.") {
         newEntries.push({ id: `nar-${Date.now()}`, type: MessageType.NARRATIVE, content: narrativeText });
+        const sceneUpdate = appendSceneRawPair(nextState, inputText, narrativeText);
+        nextState.sceneRawLog = sceneUpdate.sceneRawLog;
+        nextState.sceneSummary = sceneUpdate.sceneSummary;
+      }
+
+      if (shouldAdvance) {
+          if (!response.systemUpdates?.storySummaryUpdate && nextState.sceneSummary) {
+              nextState.storySummary = (nextState.storySummary + " " + nextState.sceneSummary).slice(-600);
+          }
+          const advancedState = advanceStoryCheckpoint(nextState);
+          if (advancedState.story.chapterId !== prevState.story.chapterId || advancedState.story.checkpointIndex !== prevState.story.checkpointIndex) {
+              const chapter = CHAPTER_MAP.find(c => c.id === advancedState.story.chapterId);
+              const checkpoint = chapter?.checkpoints[advancedState.story.checkpointIndex];
+              if (checkpoint) {
+                  newEntries.push({
+                      id: `cp-${Date.now()}`,
+                      type: MessageType.SYSTEM,
+                      content: checkpoint.title,
+                      metadata: { alertLevel: 'checkpoint' }
+                  });
+              }
+          }
+          nextState = advancedState;
       }
 
       if (response.systemUpdates?.systemMessage) {
@@ -808,6 +870,7 @@ const App: React.FC = () => {
       }
       
       if (response.systemUpdates?.triggerPuzzle) {
+          nextState.sceneEvents = [...new Set([...(nextState.sceneEvents || []), "puzzle_triggered"])];
           newEntries.push({
               id: `act-${Date.now()}`,
               type: MessageType.ACTION,
@@ -880,7 +943,12 @@ const App: React.FC = () => {
   const handlePuzzleSolve = () => {
       const solution = gameState.activePuzzle?.solution;
       const currentCPId = getCheckpointId(gameState.story.chapterId, gameState.story.checkpointIndex);
-      const updatedState = { ...gameState, activePuzzle: undefined, solvedPuzzleIds: [...(gameState.solvedPuzzleIds || []), currentCPId || ''] };
+      const updatedState = {
+          ...gameState,
+          activePuzzle: undefined,
+          solvedPuzzleIds: [...(gameState.solvedPuzzleIds || []), currentCPId || ''],
+          sceneEvents: [...new Set([...(gameState.sceneEvents || []), "puzzle_solved"])],
+      };
       setGameState(updatedState);
       const successLog: LogEntry = { id: `puz-solved-${Date.now()}`, type: MessageType.SYSTEM, content: `DECRYPTED: "${solution}"`, metadata: { alertLevel: 'info' } };
       const newLog = [...log, successLog];
@@ -1262,5 +1330,3 @@ const App: React.FC = () => {
 };
 
 export default App;
-
-

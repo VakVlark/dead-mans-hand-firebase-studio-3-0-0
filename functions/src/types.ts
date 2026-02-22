@@ -41,13 +41,33 @@ export interface PlayerIdentity {
 
 export type PuzzleType = 'CIPHER' | 'KEYPAD' | 'DIAL';
 
+export interface ScenePacingRules {
+  minTurns?: number;
+  noRush?: boolean;
+}
+
+export interface SceneRevealMilestone {
+  id: string;
+  rule: string;
+}
+
+export interface SceneOptionalBeat {
+  id: string;
+  tags: string[];
+  beat: string;
+}
+
 export interface Checkpoint {
   id: string;
   title: string;
-  description: string;
-  triggerCondition: string;
-  hiddenTruth: string;
   distance: 'immediate' | 'short' | 'far';
+  sceneSetting: string;
+  objective: string;
+  advanceCondition: string;
+  pacingRules?: ScenePacingRules;
+  requiredCanon?: string[];
+  revealMilestones?: SceneRevealMilestone[];
+  optionalBeats?: SceneOptionalBeat[];
   statReq?: {
     stat: string;
     level: number;
@@ -108,7 +128,10 @@ export interface GameState {
   inventory: string[];
   currentInjury: string | null;
   storySummary: string;
-  checkpointNotes: string;
+  sceneId: string;
+  sceneSummary: string;
+  sceneRawLog: Array<{ user: string; narrative: string }>;
+  sceneEvents: string[];
   resources: {
     health: number;
     focus: number;
@@ -150,7 +173,8 @@ export interface GeminiResponse {
     };
     currentInjury?: string;
     storySummaryUpdate?: string;
-    checkpointNotesUpdate?: string;
+    sceneSummaryUpdate?: string;
+    sceneEventsAdd?: string[];
     triggerPuzzle?: {
       type: PuzzleType;
       solution: string;
