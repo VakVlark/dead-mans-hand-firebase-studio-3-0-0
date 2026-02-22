@@ -1,6 +1,6 @@
 ﻿
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { GameState, LogEntry, MessageType, GamePhase, GameMode, GameConfig, PlayerStats, CheckpointMemory, CheckpointAttempt, NpcMemoryUpdate, TriggerMode, MemoryUpdates } from './types';
+import { GameState, LogEntry, MessageType, GamePhase, GameMode, GameConfig, PlayerStats } from './types';
 import { generateNextTurn, verifyAdminPanelPassword } from './services/geminiService';
 import { createNewGame, subscribeToGame, saveTurn } from './services/firebaseService';
 import { InputBar } from './components/InputBar';
@@ -32,13 +32,6 @@ const MOBILE_CONTENT_SCROLL_DURATION_MS = 500;
 const ADMIN_UNLOCK_STORAGE_KEY = 'dmh_admin_unlock';
 // Easy master toggle for the tutorial "HOW TO USE" helper.
 const ENABLE_HOW_TO_USE_TUTORIAL = false;
-const CHECKPOINT_ATTEMPT_CAP = 8;
-const NPC_FACT_CAP = 8;
-const NPC_THREAD_CAP = 8;
-const NPC_TRUST_MIN = -100;
-const NPC_TRUST_MAX = 100;
-const SCENE_RECAP_MAX = 220;
-const GLOBAL_SUMMARY_FALLBACK_TURNS = 8;
 
 const getDemoPlaysCount = () => parseInt(localStorage.getItem(DEMO_STORAGE_KEY) || '0', 10);
 const incrementDemoPlays = () => localStorage.setItem(DEMO_STORAGE_KEY, String(getDemoPlaysCount() + 1));
@@ -72,19 +65,17 @@ const INITIAL_STATE: GameState = {
   stats: { might: 1, guile: 1, nerve: 1, wit: 1 },
   identity: { name: null },
   traits: [],
-  inventory: ["King of Spades Card"], 
+  inventory: ["King of Spades Card"],
   currentInjury: null,
   storySummary: "The subject woke up in a bathtub in the Starlight Motel with amnesia and is acting very confused as they regain consciousness, the year is 1972.",
-  globalStorySummary: "Frank wakes in a bathtub at the Starlight Motel in 1972 with amnesia, a fresh wound, and a King of Spades card that reads 'Find the Architect.'",
-  resources: { health: 15, focus: 10 }, 
+  checkpointNotes: "",
+  resources: { health: 15, focus: 10 },
   story: { chapterId: 'chapter-intro', checkpointIndex: 0, isChapterComplete: false },
   turnCount: 0,
   location: 'Very Dodgy Motel, Bathtub',
   isGameOver: false,
   solvedPuzzleIds: [],
   lastDirectorNote: "",
-  checkpointMemory: {},
-  lastGlobalSummaryTurn: 0,
 };
 
 let contentScrollAnimationRef: number | null = null;
@@ -138,106 +129,6 @@ const smoothScrollTo = (elementId: string) => {
 const easeInOutCubic = (t: number) => {
   if (t < 0.5) return 4 * t * t * t;
   return 1 - Math.pow(-2 * t + 2, 3) / 2;
-};
-
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-
-const sanitizeSnippet = (text: string | undefined, fallback: string, max = 160) => {
-  const value = (text || fallback).replace(/\s+/g, ' ').trim();
-  if (!value) return fallback;
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
-};
-
-const normalizeNpcId = (npcId: string) => npcId.trim().toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '').slice(0, 40);
-
-const createEmptyCheckpointMemory = (checkpointId: string, triggerMode: TriggerMode = 'single'): CheckpointMemory => ({
-  checkpointId,
-  triggerMode,
-  conditionStatus: {},
-  attemptLog: [],
-  npcMemory: {},
-  sceneRecap: "",
-  lastUpdatedTurn: 0,
-});
-
-const mergeUniqueCapped = (existing: string[], incoming: string[], cap: number) => {
-  const merged = [...existing];
-  incoming.forEach(value => {
-    const clean = sanitizeSnippet(value, "", 90);
-    if (clean && !merged.includes(clean)) merged.push(clean);
-  });
-  return merged.slice(-cap);
-};
-
-const mergeCheckpointMemory = (
-  existing: CheckpointMemory,
-  updates: MemoryUpdates,
-  turnCount: number
-): CheckpointMemory => {
-  const next: CheckpointMemory = {
-    ...existing,
-    triggerMode: updates.triggerMode || existing.triggerMode,
-    conditionStatus: { ...existing.conditionStatus },
-    attemptLog: [...existing.attemptLog],
-    npcMemory: { ...existing.npcMemory },
-    sceneRecap: existing.sceneRecap,
-    lastUpdatedTurn: turnCount,
-  };
-
-  updates.conditionUpdates?.forEach(update => {
-    const id = sanitizeSnippet(update.id, "", 60);
-    if (!id) return;
-    next.conditionStatus[id] = !!update.met;
-  });
-
-  updates.attemptLogAdd?.forEach((attempt: CheckpointAttempt) => {
-    const approach = sanitizeSnippet(attempt.approach, "Unknown approach", 60);
-    const note = sanitizeSnippet(attempt.note, "No extra context.", 120);
-    const outcome = attempt.outcome === 'success' || attempt.outcome === 'partial' ? attempt.outcome : 'failed';
-    next.attemptLog.push({ approach, note, outcome });
-  });
-  next.attemptLog = next.attemptLog.slice(-CHECKPOINT_ATTEMPT_CAP);
-
-  if (updates.npcMemoryUpdates) {
-    Object.entries(updates.npcMemoryUpdates).forEach(([rawNpcId, npcDelta]: [string, NpcMemoryUpdate]) => {
-      const npcId = normalizeNpcId(rawNpcId);
-      if (!npcId) return;
-
-      const existingNpc = next.npcMemory[npcId] || {
-        stance: "unknown",
-        trust: 0,
-        knownFacts: [],
-        unresolvedThreads: [],
-        lastBeat: "",
-      };
-
-      let unresolvedThreads = [...existingNpc.unresolvedThreads];
-      if (npcDelta.clearUnresolvedThreads?.length) {
-        unresolvedThreads = unresolvedThreads.filter(thread => !npcDelta.clearUnresolvedThreads!.includes(thread));
-      }
-
-      next.npcMemory[npcId] = {
-        stance: sanitizeSnippet(npcDelta.stance, existingNpc.stance || "unknown", 48),
-        trust: clamp(existingNpc.trust + (npcDelta.trustDelta || 0), NPC_TRUST_MIN, NPC_TRUST_MAX),
-        knownFacts: mergeUniqueCapped(existingNpc.knownFacts, npcDelta.knownFactsAdd || [], NPC_FACT_CAP),
-        unresolvedThreads: mergeUniqueCapped(unresolvedThreads, npcDelta.unresolvedThreadsAdd || [], NPC_THREAD_CAP),
-        lastBeat: sanitizeSnippet(npcDelta.lastBeat, existingNpc.lastBeat || "", 110),
-      };
-    });
-  }
-
-  if (updates.sceneRecapUpdate) {
-    next.sceneRecap = sanitizeSnippet(updates.sceneRecapUpdate, existing.sceneRecap, SCENE_RECAP_MAX);
-  }
-
-  return next;
-};
-
-const buildFallbackSummary = (currentSummary: string, checkpointId: string, sceneRecap: string) => {
-  const base = sanitizeSnippet(currentSummary, "The night keeps moving and the case grows stranger.", 350);
-  const recap = sanitizeSnippet(sceneRecap, "Progress was made in the current scene.", 140);
-  const combined = `${base} Latest (${checkpointId}): ${recap}`;
-  return combined.length > 500 ? `${combined.slice(0, 499)}…` : combined;
 };
 
 const App: React.FC = () => {
@@ -297,6 +188,7 @@ const App: React.FC = () => {
                 : prev.resources,
             isGameOver: false,
             activePuzzle: undefined,
+            checkpointNotes: "",
         };
     });
     if (jumpingPastIntro) {
@@ -717,12 +609,17 @@ const App: React.FC = () => {
           if (updates.locationUpdate) {
               nextState.location = updates.locationUpdate;
           }
-          if (updates.storySummaryUpdate) {
-              nextState.storySummary = updates.storySummaryUpdate;
-              nextState.globalStorySummary = updates.storySummaryUpdate;
-              nextState.lastGlobalSummaryTurn = nextState.turnCount;
+          if (updates.storySummaryUpdate) nextState.storySummary = updates.storySummaryUpdate;
+
+          if (updates.checkpointNotesUpdate !== undefined) {
+              // Only clear mid-scene if the AI is also advancing; otherwise preserve existing notes
+              if (updates.checkpointNotesUpdate === "" && !updates.advanceStory) {
+                  // AI tried to clear notes without advancing — preserve existing notes
+              } else {
+                  nextState.checkpointNotes = updates.checkpointNotesUpdate.slice(0, 250);
+              }
           }
-          
+
           if (updates.currentInjury !== undefined) {
               const injuryText = updates.currentInjury.trim();
               if (injuryText.toUpperCase() === "CLEAR") nextState.currentInjury = null;
@@ -734,45 +631,13 @@ const App: React.FC = () => {
              if (remove.length > 0) nextState.inventory = nextState.inventory.filter(i => !remove.includes(i));
              if (add.length > 0) nextState.inventory = [...new Set([...nextState.inventory, ...add])];
           }
-
-          if (nextState.story.chapterId !== 'chapter-intro' && updates.memoryUpdates) {
-              const checkpointId = updates.memoryUpdates.checkpointId || getCheckpointId(nextState.story.chapterId, nextState.story.checkpointIndex);
-              if (checkpointId) {
-                  const existingMemory = nextState.checkpointMemory?.[checkpointId] || createEmptyCheckpointMemory(checkpointId, updates.memoryUpdates.triggerMode || 'single');
-                  const mergedMemory = mergeCheckpointMemory(existingMemory, updates.memoryUpdates, nextState.turnCount);
-                  nextState.checkpointMemory = {
-                      ...(nextState.checkpointMemory || {}),
-                      [checkpointId]: mergedMemory
-                  };
-
-                  const isSummaryStale = nextState.turnCount - (nextState.lastGlobalSummaryTurn || 0) >= GLOBAL_SUMMARY_FALLBACK_TURNS;
-                  if (!updates.storySummaryUpdate && updates.memoryUpdates.sceneRecapUpdate && isSummaryStale) {
-                      const fallbackSummary = buildFallbackSummary(
-                          nextState.globalStorySummary || nextState.storySummary,
-                          checkpointId,
-                          mergedMemory.sceneRecap
-                      );
-                      nextState.storySummary = fallbackSummary;
-                      nextState.globalStorySummary = fallbackSummary;
-                      nextState.lastGlobalSummaryTurn = nextState.turnCount;
-                  }
-              }
-          }
           
           if (updates.advanceStory) {
-              if (!updates.storySummaryUpdate) {
-                  const currentCheckpointId = getCheckpointId(nextState.story.chapterId, nextState.story.checkpointIndex) || 'current-scene';
-                  const recap = nextState.checkpointMemory?.[currentCheckpointId]?.sceneRecap || "Progress was made and the scene transitioned.";
-                  const fallbackSummary = buildFallbackSummary(
-                      nextState.globalStorySummary || nextState.storySummary,
-                      currentCheckpointId,
-                      recap
-                  );
-                  nextState.storySummary = fallbackSummary;
-                  nextState.globalStorySummary = fallbackSummary;
-                  nextState.lastGlobalSummaryTurn = nextState.turnCount;
+              // If AI advanced without writing a storySummaryUpdate, fold checkpoint notes in as a safety net
+              if (!updates.storySummaryUpdate && nextState.checkpointNotes) {
+                  nextState.storySummary = (nextState.storySummary + " " + nextState.checkpointNotes).slice(-600);
               }
-
+              nextState.checkpointNotes = "";
               const advancedState = advanceStoryCheckpoint(nextState);
               if (advancedState.story.chapterId !== prevState.story.chapterId || advancedState.story.checkpointIndex !== prevState.story.checkpointIndex) {
                   const chapter = CHAPTER_MAP.find(c => c.id === advancedState.story.chapterId);
@@ -1397,3 +1262,5 @@ const App: React.FC = () => {
 };
 
 export default App;
+
+

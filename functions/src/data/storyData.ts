@@ -54,8 +54,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c1-scene-1",
         title: "5 Star Experience",
         distance: "immediate",
-        triggerMode: "single",
-        singleSuccessCondition: "The hidden dossier has been found through active searching.",
         description:
           "You are stable. The room is a wreck. You need answers. There must be something here that explains who you are.",
         triggerCondition:
@@ -67,8 +65,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c1-scene-2",
         title: "Wonderful Handwriting",
         distance: "immediate",
-        triggerMode: "single",
-        singleSuccessCondition: "The cipher puzzle is solved and BLUE NOTE JAZZ is revealed.",
         description:
           "You have found the dossier. It contains photos of a man you don't recognize. Stapled to the front is a cocktail napkin with a code.",
         triggerCondition:
@@ -90,8 +86,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c1-scene-3",
         title: "Knock Knock",
         distance: "immediate",
-        triggerMode: "single",
-        singleSuccessCondition: "The player escapes Room 204 through the window/fire escape.",
         description:
           "You solved the puzzle and know the destination is 'Blue Note Jazz'. BUT YOU ARE STILL IN THE MOTEL ROOM. The front door is being kicked in by heavy boots. The wood is splintering.",
         triggerCondition:
@@ -108,14 +102,12 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c1-scene-4",
         title: "The City",
         distance: "far",
-        triggerMode: "single",
-        singleSuccessCondition: "The player chooses and initiates travel toward the Blue Note.",
         description:
-          "You are out in the rain after escaping the motel. Neon bleeds across wet pavement. You are alive, exposed, and no longer trapped.",
+          "You are out in the rain after escaping the motel. Neon bleeds across wet pavement. You are alive, exposed, and no longer trapped. The city stretches out in every direction. Rain on everything. Somewhere in this city is the answer to what happened in that room — you just need to figure out your next move.",
         triggerCondition:
-          "Decide how to reach the Blue Note and actively begin the journey (cab, stolen car, hitching a ride, or deliberate long walk).",
+          "The player arrives at the Blue Note Jazz Club. Do NOT advance while the player is still in transit, deliberating, or has not yet chosen a destination. The journey itself — cab, walk, stolen car — plays out fully before the advance. The chapter ends the moment the player is standing outside the Blue Note Jazz Club entrance.",
         hiddenTruth:
-          "This bridge scene exists to prevent instant teleportation from motel escape to club entry. The player must choose and enact the transition."
+          "This bridge scene exists so the player arrives at the Blue Note on their own terms, recalling the cipher solution from Room 204 ('BLUE NOTE JAZZ'). Do NOT remind the player that the Blue Note is their destination — they must make this decision themselves based on what they discovered earlier. The journey is theirs to narrate: cab, on foot, hitching a ride, or a stolen car. The city is wet and hostile. There may be minor obstacles (no money for a cab, streets unfamiliar, rain worsening). But the chapter ends only when they are standing outside the Blue Note Jazz Club entrance. STAT COLOUR: a bad hand injury and low health should make a long walk difficult and painful — reflect this in the transit narration without blocking progress. The player must never be told where to go — if they are uncertain, describe the city, the rain, the neon — let them piece it together from what they already know."
       }
     ]
   },
@@ -129,34 +121,21 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c2-scene-0",
         title: "The Velvet Rope",
         distance: "far",
-        triggerMode: "multi",
-        conditions: [
-          { id: "bouncer_spoke_substantively", text: "The bouncer has had at least one substantial exchange with the player.", required: true },
-          { id: "entry_approach_resolved", text: "An entry approach (bribe, cover story, or bypass) has succeeded.", required: true },
-          { id: "inside_blue_note", text: "The player has physically entered the club interior.", required: true }
-        ],
         description:
           "A neon sign flickers above a narrow staircase descending into shadow: 'BLUE NOTE — Members Only'. At the top, a bouncer — built with architectural intentions, dressed impeccably. Arms folded. He looks you over with the expression of a man enforcing a personal aesthetic. 'We're at capacity,' he says. The stairwell behind him is empty. He is not lying. He is curating.",
         triggerCondition:
-          "Do NOT advance until ALL of the following have occurred: (1) The bouncer has responded to the player with at least one substantive line — he is a character, not a door. (2) The player has successfully resolved the entry problem — via bribe, a convincing cover story, or a creative alternative approach. (3) The player has physically found a way inside the club. Convincing the bouncer alone does not advance the scene — the player must complete the act of entering.",
+          "The player has physically entered the Blue Note Jazz Club by any means. Do NOT advance on a mere agreement or negotiation — the act of entry must be completed.",
         hiddenTruth:
-          "The bouncer is not suspicious — he is personally offended by the player's appearance. He has standards. These are negotiable. A bribe of any credible amount works. A good cover story works (press, medical, name-dropping someone who sounds important). A creative bypass — service entrance, manufactured distraction — is valid. He does not know anything about The Ghost, The King, or the Architect. He is enforcing aesthetics. Let him have a moment of character before he yields. DO NOT advance when the player first speaks to him."
+          "The bouncer is not suspicious — he is personally offended by the player's appearance. He has standards. These are negotiable. A bribe of any credible amount works. A good cover story works (press, medical, name-dropping someone who sounds important). A creative bypass — service entrance, manufactured distraction — is valid. He does not know anything about The Ghost, The King, or the Architect. He is enforcing aesthetics. Let him have a moment of character before he yields. DO NOT advance when the player first speaks to him. IMPORTANT: The checkpointNotes field will record what the player has already tried (bribe rejected, cover story failed, etc.) — read it before deciding how the player's current action lands. Do not reset prior interaction history."
       },
       {
         id: "c2-scene-1",
         title: "The Room",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "nervous_man_three_exchanges", text: "The nervous man has spoken with the player across multiple exchanges.", required: true },
-          { id: "mistaken_identity_understood", text: "The player understands the man believes they are someone dangerous and known.", required: true },
-          { id: "architect_in_geneva_revealed", text: "The man reveals the Architect is abroad in Geneva.", required: true },
-          { id: "bar_lead_established", text: "The player receives a concrete reason to go to the bar.", required: true }
-        ],
         description:
           "Inside the Blue Note. Low ceiling. Lower lighting. The room is full of people being very careful not to make eye contact. The saxophone is louder in here — something slow and slightly too on-the-nose. The player has just arrived. They are still getting their bearings. They have a dossier in their pocket with photos of a man they do not recognise, a card that told them to 'FIND THE ARCHITECT', and no other plan. They have barely taken three steps into the room when a man in a dark, damp suit separates from a corner booth and moves toward them. He is sweating through his collar despite the temperature. He arrives at the player's side and begins speaking — quietly, urgently — as though resuming a conversation that, from the player's perspective, has not yet begun.",
         triggerCondition:
-          "Do NOT advance until ALL of the following have occurred: (1) The nervous man has spoken to the player across at least three separate exchanges — this is not a one-line encounter. He is in the middle of a crisis. (2) Through sustained back-and-forth, the player has come to understand that this man believes they are someone specific and dangerous — someone connected to a powerful figure who has recently died. The player pieces this together gradually, not all at once. (3) The man has revealed — through his panicked confessions — that the figure the player was sent to find ('The Architect') is not currently in the city. He is abroad. Geneva is mentioned. (4) The man has made reference to 'what was arranged at the bar' or 'what the bartender is holding' — giving the player a concrete reason to go there. This is the ONLY way the player learns to seek out the bar. Do NOT have the player head for the bar before this information is delivered. Do NOT use the nervous man's name in narration at any point unless the player explicitly asks who he is.",
+          "The nervous man has mentioned, in the course of conversation, that something is being held at the bar and that the player should seek it. Do NOT advance before this information is delivered.",
         hiddenTruth:
           "The nervous man's name is Marcus Wren. DO NOT reveal this name in narration unless the player specifically asks — 'What is your name?' or equivalent. Marcus is a mid-level fence who laundered money for The King, a powerful underworld fixer who died three days ago. He owes a debt to The King's shadow operative — a ghost-like figure known only as 'The Ghost' — and has been dreading this visit for three weeks. He believes completely that the player is The Ghost. He will NOT explain this directly. He speaks as though continuing an established relationship: referencing 'what was agreed', 'what you're owed', 'how he's kept things running'. The player must ask questions over multiple exchanges to piece together: (a) this man thinks they are someone important, (b) that someone is called 'The Ghost', (c) The Ghost worked for 'The King' — the man in the dossier photos, (d) The Architect had The King killed and is now in Geneva, (e) there is something being held 'at the bar' for The Ghost. All five of these should emerge through dialogue, not be delivered at once. The scene is a comedy of mistaken identity — the player is improvising their way through someone else's crisis. Let it breathe. Do not rush to the bar."
       },
@@ -164,18 +143,10 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c2-scene-2",
         title: "The Highball",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "sat_at_bar_and_chatted", text: "The player has at least two exchanges with the bartender before the test.", required: true },
-          { id: "bartender_loyalty_test_given", text: "The bartender presents the loyalty/allegiance test question.", required: true },
-          { id: "king_answer_accepted", text: "The player's answer invoking The King is accepted.", required: true },
-          { id: "key_presented_noir1", text: "The NOIR-1 key is produced and slid across the bar.", required: true },
-          { id: "key_in_inventory", text: "The key is now in the player's possession.", required: true }
-        ],
         description:
           "The bar runs along the far wall. Behind it: a man who looks like he was placed there twenty years ago and has not seen a reason to move since. Late forties. Silver at the temples. A cloth in one hand, a glass in the other he has been polishing since long before this was any of your business. He watches the player approach. He does not react. He sets that glass down, picks up a different one, and begins polishing that one instead.",
         triggerCondition:
-          "Do NOT advance until ALL of the following have occurred: (1) The player has sat down at the bar and had at least two exchanges with the bartender before anything significant happens — he is in no hurry, and neither is this scene. (2) The bartender has, in his own time and phrasing, posed a question about loyalty or allegiance — this is his test. Do NOT have him ask it immediately. He takes the measure of the player first. (3) The player has given an answer invoking 'The King' — by name, by title, or by clear reference to the man in the dossier — and the bartender has accepted it as correct. (4) The bartender has produced the car key and slid it across the bar. The key tag reads 'NOIR-1'. (5) The key is now in the player's possession. Do NOT advance the moment the passphrase is spoken — the bartender should react, assess, and then retrieve the key. This is a beat. Do NOT reveal the bartender's name in narration unless the player asks.",
+          "The bartender has posed his loyalty test, the player has answered invoking The King, and the bartender has produced and slid the car key (tagged 'NOIR-1') across the bar into the player's possession.",
         hiddenTruth:
           "The bartender's name is Leonard Morrow. DO NOT use this name unless the player explicitly asks who he is. He has been holding the car key for three days. He will not hand it to anyone who doesn't demonstrate they know what they're doing. His test is a question about allegiance — something like 'Every man thinks he's a ruler. Whom do you serve?' The correct answer is The King (any phrasing that references The King clearly). The player can derive this from: Marcus mentioned The King repeatedly; the dossier contains photos of The King; the playing card they woke with had a King motif. If the player answers incorrectly, Leonard deflects without confirming or denying. He is theatrical and dry and completely unflappable. The passphrase exchange should feel like a duel of wit and performance between two people who are both, in their way, performing. Leonard takes his time. He may pour something first. He may make an observation about the player's condition. The key slides across the bar as the final punctuation of the scene — not the opening move. PACING: This scene should unfold slowly. Leonard is the funniest person in the building and he knows it. Give him room.",
         statReq: {
@@ -188,17 +159,10 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c2-scene-3",
         title: "Last Call",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "cleaners_spotted_front", text: "The player has registered the threat at the front entrance.", required: true },
-          { id: "kitchen_exit_chosen", text: "The player has chosen to use the kitchen route.", required: true },
-          { id: "kitchen_navigated", text: "At least one beat of navigating the kitchen has occurred.", required: true },
-          { id: "exited_to_service_alley", text: "The player is physically in the alley behind the club.", required: true }
-        ],
         description:
           "The key is in the player's pocket. They are about to leave. The front entrance of the club admits a cold draught, and then two men in matching grey suits. They move through the crowd with the brisk, practised efficiency of people who are paid to do exactly this. The bartender, without looking up, has acquired a cloth from somewhere and is polishing a glass that did not need polishing. He says, quietly, without inflection: 'Kitchen. Second left. Don't knock anything over.'",
         triggerCondition:
-          "Do NOT advance until ALL of the following have occurred: (1) The player has registered the threat at the front entrance — they are aware of the two men. (2) The player has made the decision to use the kitchen exit (the bartender's guidance makes this the obvious route, but it should be a choice the player enacts, not a summary). (3) The player has moved through the kitchen — at least one beat of navigating this space: it is hot, narrow, indifferent staff, industrial equipment. (4) The player has exited into the service alley behind the building. Do NOT advance while the player is still inside the club. The scene ends when they are in the alley.",
+          "The player has exited through the kitchen and is in the service alley behind the Blue Note. Do NOT advance while the player is still inside the club.",
         hiddenTruth:
           "The sweating man from the corner booth panicked and signalled the two men at the entrance — he decided, after considerable internal debate, that having The Ghost present was more dangerous than not. The two men are Cleaners: The Architect's contractors, tracking the dossier from Room 204 which the player still carries. They are professional and fast. The kitchen is viable but not easy — narrow, hot surfaces, staff who have strong opinions about strangers cutting through during service. The alley outside is wet and dark. NOIR-1 is three blocks away. The Cleaners will not immediately follow — the kitchen layout was not in their briefing."
       }
@@ -214,13 +178,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c3-scene-0",
         title: "Somebody Else's Car",
         distance: "short",
-        triggerMode: "multi",
-        conditions: [
-          { id: "denny_conversation_happened", text: "A real conversation with Denny has happened across multiple turns.", required: true },
-          { id: "king_news_processed", text: "Denny receives information about The King and has an emotional reaction.", required: true },
-          { id: "denny_decides_to_drive", text: "Denny chooses to drive after processing events.", required: true },
-          { id: "car_in_motion", text: "Denny is driving and the car is moving.", required: true }
-        ],
         description:
           "Three blocks from the alley: a 1972 black sedan, dark, crouching between a fire hydrant and a wall that has given up. The licence plate reads NOIR-1. The key fits. The driver's door is unlocked. The backseat is not empty. A young man — maybe nineteen, in a coat too large for him — is asleep. An empty cracker sleeve rests on his chest, rising and falling. He wakes the instant the door opens. He looks at the player. He looks at the wound. His mouth opens and closes. A long pause. Then, quietly: 'Mr. King sent you?'",
         triggerCondition:
@@ -232,13 +189,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c3-scene-1",
         title: "Static",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "voice_intro_extended", text: "The voice establishes itself across multiple exchanges before the riddle.", required: true },
-          { id: "riddle_answered_correctly", text: "The radio riddle is answered correctly and acknowledged.", required: true },
-          { id: "denny_crisis_addressed", text: "Denny's refusal to drive is addressed through dialogue.", required: true },
-          { id: "denny_resumes_driving", text: "Denny restarts the car and drives again.", required: true }
-        ],
         description:
           "The city slides past the windows. Denny drives with the focused calm of someone who has made a decision and intends to honour it. The radio hisses between stations — an undifferentiated static that has been there since the car started. Then, at once, the static clears. A voice comes through: measured, unhurried, carrying the slight warmth of a man who finds the situation genuinely amusing. It fills the car completely. Denny's hands come off the wheel.",
         triggerCondition:
@@ -255,13 +205,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c3-scene-2",
         title: "Terminal Velocity",
         distance: "far",
-        triggerMode: "multi",
-        conditions: [
-          { id: "brake_failure_discovered", text: "The brake failure is discovered as an active moment.", required: true },
-          { id: "brakeless_approach_handled", text: "The approach to the tower is navigated without brakes.", required: true },
-          { id: "car_stopped_at_tower", text: "The car comes to a stop at or near the tower base.", required: true },
-          { id: "both_survive", text: "Both the player and Denny are alive after the stop.", required: true }
-        ],
         description:
           "The car is moving. The map — retrieved from the glove compartment along with a folded letter from The King — shows a tower at the city's edge. Denny drives with purpose. The rain has thickened. The road ahead is long and straight and dark. For a few minutes, everything is almost fine.",
         triggerCondition:
@@ -281,14 +224,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c4-scene-0",
         title: "Denny Stays With The Car",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "goodbye_exchange_completed", text: "A genuine goodbye with Denny happened across multiple turns.", required: true },
-          { id: "denny_chooses_to_stay", text: "Denny is persuaded and chooses to stay with the car.", required: true },
-          { id: "glovebox_items_handed_over", text: "Denny hands over the King's letter and burner phone.", required: true },
-          { id: "cracker_sleeve_exchange", text: "The cracker sleeve beat occurs.", required: true },
-          { id: "player_moves_to_tower", text: "The player turns away from the car and heads toward the tower.", required: true }
-        ],
         description:
           "The sedan has found a resting place against a concrete barrier at the tower's base. Steam from the bonnet. Rain on the roof. Denny is in the driver's seat, both hands still on the wheel, staring at the building through the cracked windscreen. He says he wants to come in. He genuinely does. He looks at the tower for a long time. Something shifts. He would still like it noted that he wants to come. But.",
         triggerCondition:
@@ -300,13 +235,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c4-scene-1",
         title: "The Lobby",
         distance: "short",
-        triggerMode: "multi",
-        conditions: [
-          { id: "crossed_lobby", text: "The player crosses the lobby rather than observing from the entrance.", required: true },
-          { id: "footprints_acknowledged", text: "The player notices and acknowledges wet footprints.", required: true },
-          { id: "reached_stairwell_door", text: "The player reaches the stairwell door.", required: true },
-          { id: "entered_stairwell_climbing", text: "The player pushes through and starts climbing.", required: true }
-        ],
         description:
           "The lobby of the Penthouse Tower. The main doors were unlocked in a way that suggests someone has already been through them. Marble floors, once grand, now streaked with decades of grey. No mains power — only emergency lighting, sickly amber, giving everything the quality of an old photograph left too long in a drawer. An abandoned security desk. A bank of elevators, all dark. At the far end of the lobby, a service stairwell door hangs slightly ajar. On the marble between here and there: wet footprints. Recent. Leading directly to it.",
         triggerCondition:
@@ -318,14 +246,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c4-scene-2",
         title: "The Long Way Up",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "entered_floor20_room", text: "The player reaches Floor 20 and enters the surveillance room.", required: true },
-          { id: "conspiracy_web_examined", text: "The conspiracy web is examined in detail with recognition.", required: true },
-          { id: "king_graffiti_noticed", text: "The player notices KING graffiti and reacts to it.", required: true },
-          { id: "climb_resumed_to_penthouse", text: "The player leaves the room and resumes climbing.", required: true },
-          { id: "arrived_penthouse_door", text: "The player reaches the penthouse door.", required: true }
-        ],
         description:
           "The service stairwell. Concrete. Rust on the railings. Each landing identical: a number stencilled in faded paint, a door to a dark floor, stairs continuing up. The storm presses against the building from outside. Around Floor 20, the stairwell opens into something that is not a landing — a room, door already ajar. Inside: walls covered entirely in photographs, maps, red string connecting faces and locations and dates. The work of months, maybe years. The player steps in. At the centre of the web of red string: a face they recognise. It takes a moment to understand why.",
         triggerCondition:
@@ -337,12 +257,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c4-scene-3",
         title: "Floor 35 — The Cleaner",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "extended_obstacle_sequence", text: "The Floor 35 obstacle is handled over multiple turns.", required: true },
-          { id: "cleaner_bypassed_or_misdirected", text: "The cleaner is bypassed, misdirected, or distracted long enough.", required: true },
-          { id: "physically_past_floor35", text: "The player is physically past Floor 35 and moving up.", required: true }
-        ],
         description:
           "Floor 35. A corridor of offices, glass-fronted, dark. Dust and the sound of rain against the windows. The stairwell door settles shut behind the player. The corridor is long. They are perhaps ten steps in when a door at the far end opens. A man steps into the corridor. Grey suit. He moves with the economy of someone who is very good at what he does. He stops. He looks at the player across the length of the corridor. He does not immediately speak. He is assessing.",
         triggerCondition:
@@ -359,13 +273,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c4-scene-4",
         title: "The Summit",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "office_explored", text: "The player explores desk, photo, safe, and room.", required: true },
-          { id: "architect_voice_conversation", text: "The Architect speaks and a multi-turn exchange happens.", required: true },
-          { id: "safe_inspect_action", text: "The player explicitly uses INSPECT on the safe dial.", required: true },
-          { id: "dial_ui_triggered", text: "The DIAL puzzle UI has been triggered.", required: true }
-        ],
         description:
           "The penthouse. The door was unlocked. Floor-to-ceiling glass on three sides — the storm outside pressing against every pane. Lightning in irregular flashes, each one illuminating the city below and releasing it back into dark. A large mahogany desk. The chair behind it is empty. On the desk: a framed photograph — four men around a poker table, mid-laugh — the brass frame engraved with a single word: KING. Against the far wall: a combination safe. Heavy steel. Brass dial. Built to outlast whatever comes next. The room smells of old paper and something expensive. The player is alone.",
         triggerCondition:
@@ -387,12 +294,6 @@ export const STORY_CHAPTERS: Chapter[] = [
         id: "c4-scene-5",
         title: "The Envelope",
         distance: "immediate",
-        triggerMode: "multi",
-        conditions: [
-          { id: "envelope_taken_deliberately", text: "The envelope is deliberately taken.", required: true },
-          { id: "seal_broken", text: "The envelope seal is consciously broken.", required: true },
-          { id: "letter_read_started", text: "The player opens and begins reading the letter.", required: true }
-        ],
         description:
           "The safe opens with the sound of something that has been waiting a long time. Inside: a ledger — columns of numbers, names, amounts, dates, all in a precise and steady hand. Photographs. Documentation. A dead man's insurance policy: enough to end The Architect's operation, his alliances, his carefully constructed life. The King assembled this over years and placed it here for whoever was stubborn or fortunate enough to arrive. At the back of the safe, behind the ledger: a sealed envelope. Yellowed at the edges. The player's name is on the front — their actual name — written in elegant, unhurried script.",
         triggerCondition:
@@ -417,4 +318,3 @@ export const getDynamicStatCap = (chapterId: string): number => {
     const progress = (index + 1) / total;
     return Math.max(2, Math.round(progress * MAX_STAT_CEILING));
 };
-

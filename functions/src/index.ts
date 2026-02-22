@@ -5,7 +5,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { timingSafeEqual } from "node:crypto";
 import { GoogleGenAI, Type, Schema } from "@google/genai";
-import { Checkpoint, CheckpointMemory, GameState, GeminiResponse, LogEntry, GamePhase, MemoryUpdates, TriggerMode } from "./types.js";
+import { GameState, GeminiResponse, LogEntry, GamePhase } from "./types.js";
 import { STORY_CHAPTERS, getCurrentCheckpoint, getDynamicStatCap } from "./data/storyData.js";
 
 // --- INIT ---
@@ -20,7 +20,8 @@ const NEGATIVE_WORDS = [
     "Rhythmic", "Ribs", "A Sharp Reminder", "Dust Bunnies", "Jagged",
     "Riot", "Tough Room", "Taste of Copper", "Vibrates my teeth",
     "Shivers down my spine", "A chill runs down", "I decide to",
-    "I proceed to", "I begin to", "Ozone", "Nixon administration", "Eisenhower administration"
+    "I proceed to", "I begin to", "Ozone", "Eisenhowera dministration", 
+"Nixon administration"
 ];
 
 const FALLBACK_START_WOUNDS = [
@@ -32,317 +33,13 @@ const FALLBACK_START_WOUNDS = [
 ];
 const getRandomFallbackWound = () =>
     FALLBACK_START_WOUNDS[Math.floor(Math.random() * FALLBACK_START_WOUNDS.length)];
-const HISTORY_WINDOW_DEFAULT = 12;
-const HISTORY_WINDOW_DURABLE = 6;
-const CHECKPOINT_ATTEMPT_CAP = 8;
-const NPC_FACT_CAP = 8;
-const NPC_THREAD_CAP = 8;
-const NPC_TRUST_MIN = -100;
-const NPC_TRUST_MAX = 100;
-const SCENE_RECAP_MAX = 220;
-const SUMMARY_STALE_TURNS = 8;
-
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-
-const sanitizeSnippet = (value: string | undefined, fallback: string, maxChars: number) => {
-  const clean = (value || fallback).replace(/\s+/g, " ").trim();
-  if (!clean) return fallback;
-  return clean.length > maxChars ? `${clean.slice(0, maxChars - 1)}…` : clean;
-};
-
-const normalizeNpcId = (rawNpcId: string) =>
-  rawNpcId
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "_")
-    .replace(/[^a-z0-9_]/g, "")
-    .slice(0, 40);
-
-const mergeUniqueCapped = (existing: string[], incoming: string[], cap: number) => {
-  const merged = [...existing];
-  incoming.forEach((item) => {
-    const clean = sanitizeSnippet(item, "", 90);
-    if (clean && !merged.includes(clean)) merged.push(clean);
-  });
-  return merged.slice(-cap);
-};
-
-const getCheckpointTriggerMode = (checkpoint: Checkpoint): TriggerMode => {
-  if (checkpoint.triggerMode) return checkpoint.triggerMode;
-  return checkpoint.conditions && checkpoint.conditions.length > 0 ? "multi" : "single";
-};
-
-const getCheckpointConditions = (checkpoint: Checkpoint) => {
-  if (checkpoint.conditions && checkpoint.conditions.length > 0) {
-    return checkpoint.conditions.map((condition) => ({
-      id: sanitizeSnippet(condition.id, "", 60),
-      text: sanitizeSnippet(condition.text, condition.id, 180),
-      required: condition.required !== false,
-    })).filter((condition) => !!condition.id);
-  }
-
-  if (checkpoint.singleSuccessCondition) {
-    return [
-      {
-        id: "single_success",
-        text: sanitizeSnippet(checkpoint.singleSuccessCondition, "Resolve the checkpoint objective.", 180),
-        required: true,
-      },
-    ];
-  }
-
-  return [
-    {
-      id: "single_success",
-      text: sanitizeSnippet(checkpoint.triggerCondition, "Resolve the checkpoint objective.", 180),
-      required: true,
-    },
-  ];
-};
-
-const createDefaultCheckpointMemory = (
-  checkpoint: Checkpoint,
-  existingMemory?: CheckpointMemory,
-  turnCount: number = 0
-): CheckpointMemory => {
-  const triggerMode = getCheckpointTriggerMode(checkpoint);
-  const conditionStatus = { ...(existingMemory?.conditionStatus || {}) };
-  getCheckpointConditions(checkpoint).forEach((condition) => {
-    if (typeof conditionStatus[condition.id] !== "boolean") {
-      conditionStatus[condition.id] = false;
-    }
-  });
-
-  return {
-    checkpointId: checkpoint.id,
-    triggerMode,
-    conditionStatus,
-    attemptLog: [...(existingMemory?.attemptLog || [])].slice(-CHECKPOINT_ATTEMPT_CAP),
-    npcMemory: { ...(existingMemory?.npcMemory || {}) },
-    sceneRecap: sanitizeSnippet(existingMemory?.sceneRecap, "", SCENE_RECAP_MAX),
-    lastUpdatedTurn: existingMemory?.lastUpdatedTurn ?? turnCount,
-  };
-};
-
-const sanitizeMemoryUpdates = (memoryUpdates: MemoryUpdates | undefined): MemoryUpdates | undefined => {
-  if (!memoryUpdates) return undefined;
-
-  const sanitized: MemoryUpdates = {};
-
-  if (memoryUpdates.checkpointId) {
-    sanitized.checkpointId = sanitizeSnippet(memoryUpdates.checkpointId, "", 64);
-  }
-
-  if (memoryUpdates.triggerMode === "multi" || memoryUpdates.triggerMode === "single") {
-    sanitized.triggerMode = memoryUpdates.triggerMode;
-  }
-
-  if (memoryUpdates.conditionUpdates?.length) {
-    sanitized.conditionUpdates = memoryUpdates.conditionUpdates
-      .map((condition) => ({
-        id: sanitizeSnippet(condition.id, "", 60),
-        met: !!condition.met,
-        reason: condition.reason ? sanitizeSnippet(condition.reason, "", 120) : undefined,
-      }))
-      .filter((condition) => !!condition.id);
-  }
-
-  if (memoryUpdates.attemptLogAdd?.length) {
-    sanitized.attemptLogAdd = memoryUpdates.attemptLogAdd
-      .slice(-CHECKPOINT_ATTEMPT_CAP)
-      .map((attempt) => ({
-        approach: sanitizeSnippet(attempt.approach, "Unknown approach", 60),
-        outcome: attempt.outcome === "success" || attempt.outcome === "partial" ? attempt.outcome : "failed",
-        note: sanitizeSnippet(attempt.note, "No extra context.", 120),
-      }));
-  }
-
-  if (memoryUpdates.npcMemoryUpdates) {
-    const npcUpdates = Object.entries(memoryUpdates.npcMemoryUpdates).reduce<Record<string, any>>((acc, [rawNpcId, delta]) => {
-      const npcId = normalizeNpcId(rawNpcId);
-      if (!npcId) return acc;
-
-      const knownFactsAdd = (delta.knownFactsAdd || []).map((fact) => sanitizeSnippet(fact, "", 90)).filter(Boolean);
-      const unresolvedThreadsAdd = (delta.unresolvedThreadsAdd || []).map((thread) => sanitizeSnippet(thread, "", 90)).filter(Boolean);
-      const clearUnresolvedThreads = (delta.clearUnresolvedThreads || []).map((thread) => sanitizeSnippet(thread, "", 90)).filter(Boolean);
-
-      acc[npcId] = {
-        stance: delta.stance ? sanitizeSnippet(delta.stance, "unknown", 48) : undefined,
-        trustDelta: typeof delta.trustDelta === "number" ? Math.round(delta.trustDelta) : undefined,
-        knownFactsAdd: knownFactsAdd.slice(-NPC_FACT_CAP),
-        unresolvedThreadsAdd: unresolvedThreadsAdd.slice(-NPC_THREAD_CAP),
-        clearUnresolvedThreads: clearUnresolvedThreads.slice(-NPC_THREAD_CAP),
-        lastBeat: delta.lastBeat ? sanitizeSnippet(delta.lastBeat, "", 110) : undefined,
-      };
-      return acc;
-    }, {});
-
-    if (Object.keys(npcUpdates).length > 0) {
-      sanitized.npcMemoryUpdates = npcUpdates;
-    }
-  }
-
-  if (memoryUpdates.sceneRecapUpdate) {
-    sanitized.sceneRecapUpdate = sanitizeSnippet(memoryUpdates.sceneRecapUpdate, "", SCENE_RECAP_MAX);
-  }
-
-  if (
-    sanitized.checkpointId ||
-    sanitized.triggerMode ||
-    sanitized.conditionUpdates?.length ||
-    sanitized.attemptLogAdd?.length ||
-    (sanitized.npcMemoryUpdates && Object.keys(sanitized.npcMemoryUpdates).length > 0) ||
-    sanitized.sceneRecapUpdate
-  ) {
-    return sanitized;
-  }
-
-  return undefined;
-};
-
-const mergeCheckpointMemory = (
-  baseMemory: CheckpointMemory,
-  updates: MemoryUpdates | undefined,
-  turnCount: number
-): CheckpointMemory => {
-  const merged: CheckpointMemory = {
-    ...baseMemory,
-    triggerMode: updates?.triggerMode || baseMemory.triggerMode,
-    conditionStatus: { ...baseMemory.conditionStatus },
-    attemptLog: [...baseMemory.attemptLog],
-    npcMemory: { ...baseMemory.npcMemory },
-    sceneRecap: baseMemory.sceneRecap,
-    lastUpdatedTurn: turnCount,
-  };
-
-  if (!updates) return merged;
-
-  updates.conditionUpdates?.forEach((condition) => {
-    merged.conditionStatus[condition.id] = !!condition.met;
-  });
-
-  updates.attemptLogAdd?.forEach((attempt) => {
-    merged.attemptLog.push(attempt);
-  });
-  merged.attemptLog = merged.attemptLog.slice(-CHECKPOINT_ATTEMPT_CAP);
-
-  if (updates.npcMemoryUpdates) {
-    Object.entries(updates.npcMemoryUpdates).forEach(([npcId, delta]) => {
-      const existingNpc = merged.npcMemory[npcId] || {
-        stance: "unknown",
-        trust: 0,
-        knownFacts: [],
-        unresolvedThreads: [],
-        lastBeat: "",
-      };
-
-      let unresolvedThreads = [...existingNpc.unresolvedThreads];
-      if (delta.clearUnresolvedThreads?.length) {
-        unresolvedThreads = unresolvedThreads.filter((thread) => !delta.clearUnresolvedThreads!.includes(thread));
-      }
-
-      merged.npcMemory[npcId] = {
-        stance: sanitizeSnippet(delta.stance, existingNpc.stance || "unknown", 48),
-        trust: clamp(existingNpc.trust + (delta.trustDelta || 0), NPC_TRUST_MIN, NPC_TRUST_MAX),
-        knownFacts: mergeUniqueCapped(existingNpc.knownFacts, delta.knownFactsAdd || [], NPC_FACT_CAP),
-        unresolvedThreads: mergeUniqueCapped(unresolvedThreads, delta.unresolvedThreadsAdd || [], NPC_THREAD_CAP),
-        lastBeat: sanitizeSnippet(delta.lastBeat, existingNpc.lastBeat || "", 110),
-      };
-    });
-  }
-
-  if (updates.sceneRecapUpdate) {
-    merged.sceneRecap = updates.sceneRecapUpdate;
-  }
-
-  return merged;
-};
-
-const compactMemoryForPrompt = (memory: CheckpointMemory) => {
-  const compactNpcMemory = Object.entries(memory.npcMemory).slice(-4).reduce<Record<string, any>>((acc, [npcId, npc]) => {
-    acc[npcId] = {
-      stance: npc.stance,
-      trust: npc.trust,
-      knownFacts: npc.knownFacts.slice(-4),
-      unresolvedThreads: npc.unresolvedThreads.slice(-4),
-      lastBeat: npc.lastBeat,
-    };
-    return acc;
-  }, {});
-
-  return {
-    checkpointId: memory.checkpointId,
-    triggerMode: memory.triggerMode,
-    conditionStatus: memory.conditionStatus,
-    attemptLog: memory.attemptLog.slice(-4),
-    npcMemory: compactNpcMemory,
-    sceneRecap: memory.sceneRecap,
-    lastUpdatedTurn: memory.lastUpdatedTurn,
-  };
-};
-
-const detectNpcFirstInteractionContradiction = (narrative: string, memory: CheckpointMemory): boolean => {
-  const hasKnownNpcContext = Object.values(memory.npcMemory).some((npc) => {
-    return (npc.knownFacts && npc.knownFacts.length > 0) || !!npc.lastBeat;
-  });
-
-  if (!hasKnownNpcContext) return false;
-  return /\b(first time|never met|don't know (him|her|them|you)|who are you again)\b/i.test(narrative);
-};
-
-const evaluateAdvanceGuardrail = (
-  checkpoint: Checkpoint,
-  projectedMemory: CheckpointMemory,
-  requestedAdvance: boolean,
-  narrativeSegment: string
-): { allowed: boolean; reason: string; unmet: string[] } => {
-  if (!requestedAdvance) {
-    return { allowed: false, reason: "advance_not_requested", unmet: [] };
-  }
-
-  const mode = getCheckpointTriggerMode(checkpoint);
-  const conditions = getCheckpointConditions(checkpoint);
-  const unmet = conditions
-    .filter((condition) => condition.required)
-    .filter((condition) => !projectedMemory.conditionStatus[condition.id])
-    .map((condition) => condition.id);
-
-  if (mode === "multi" && unmet.length > 0) {
-    return { allowed: false, reason: `missing_required_conditions:${unmet.join(",")}`, unmet };
-  }
-
-  if (mode === "single") {
-    const primarySingleCondition = conditions.find((condition) => condition.id === "single_success")
-      || conditions.find((condition) => condition.required);
-    if (!primarySingleCondition || !projectedMemory.conditionStatus[primarySingleCondition.id]) {
-      return {
-        allowed: false,
-        reason: `single_success_not_marked:${primarySingleCondition?.id || "single_success"}`,
-        unmet: [primarySingleCondition?.id || "single_success"],
-      };
-    }
-  }
-
-  if (detectNpcFirstInteractionContradiction(narrativeSegment, projectedMemory)) {
-    return { allowed: false, reason: "npc_memory_contradiction", unmet: [] };
-  }
-
-  return { allowed: true, reason: "allowed", unmet: [] };
-};
-
-const buildFallbackSummary = (existingSummary: string, checkpoint: Checkpoint, recap: string) => {
-  const base = sanitizeSnippet(existingSummary, "The night is moving and the case is still alive.", 350);
-  const next = sanitizeSnippet(recap, "Progress was made in the current scene.", 140);
-  const combined = `${base} Latest (${checkpoint.title}): ${next}`;
-  return combined.length > 500 ? `${combined.slice(0, 499)}…` : combined;
-};
 
 const responseSchema: Schema = {
   type: Type.OBJECT,
   properties: {
     directorNotes: {
       type: Type.STRING,
-      description: "INTERNAL ANALYSIS: 1) CHECK FOR SPOILERS. 2) Is the scene getting stale? If so, add a 'systemMessage' to describe environmental decay or a looming threat. 3) IF 'Trigger Condition' met -> ADVANCE. 4) IF 'Stat Req' failed -> NARRATE STRUGGLE. 5) IDENTIFY if user is trying to restore stats (e.g. 'breathe', 'focus').",
+      description: "INTERNAL ANALYSIS: 0) READ 'AT THIS SCENE' NOTES — check what has already been tried at this checkpoint before deciding how the player's action lands. Do not reset prior interaction history. 1) CHECK FOR SPOILERS. 2) Is the scene getting stale? If so, add a 'systemMessage' to describe environmental decay or a looming threat. 3) IF 'Trigger Condition' met -> ADVANCE. 4) IF 'Stat Req' failed -> NARRATE STRUGGLE. 5) IDENTIFY if user is trying to restore stats (e.g. 'breathe', 'focus').",
     },
     narrativeSegment: {
       type: Type.STRING,
@@ -389,6 +86,10 @@ const responseSchema: Schema = {
             type: Type.STRING,
             description: "MANDATORY ON EVERY TURN. A short, 3rd-person, present-tense observation about the environment or character's state. ATMOSPHERE ONLY. DO NOT leave this blank. DO NOT give hints."
         },
+        checkpointNotesUpdate: {
+            type: Type.STRING,
+            description: "MANDATORY EVERY TURN (except hint turns). A running note of what has happened at THIS checkpoint — what the player tried, what NPCs revealed, what was established. Max 200 chars. Past tense, third person. Replaces the previous value entirely — do NOT append. Example: 'Bouncer rejected $20 bribe. Cover story as press failed. Attempting service entrance.' Do NOT copy the WIN CONDITION text. Only record what the player has already done. Return empty string \"\" when advanceStory is true.",
+        },
         advanceStory: {
             type: Type.BOOLEAN,
             description: "Set to TRUE ONLY if: 1) Trigger Condition is met, 2) User typed '...', or 3) Narrative logic implies we have physically left the scene context."
@@ -412,7 +113,7 @@ const responseSchema: Schema = {
         },
         storySummaryUpdate: {
             type: Type.STRING,
-            description: "If a major event occurred (boss met, key found, location changed), return an updated summary of the WHOLE story so far. Keep it under 4 sentences."
+            description: "MANDATORY when advanceStory is true. Also use when a major event occurred (boss met, key found, location changed). Return an updated summary of the WHOLE story so far in past tense. Keep it under 4 sentences, max 600 chars."
         },
         triggerPuzzle: {
             type: Type.OBJECT,
@@ -436,47 +137,6 @@ const responseSchema: Schema = {
                 }
             },
             required: ["type", "content"]
-        },
-        memoryUpdates: {
-            type: Type.OBJECT,
-            description: "Durable scene memory deltas for the current checkpoint. Use concise updates only.",
-            properties: {
-                checkpointId: { type: Type.STRING },
-                triggerMode: { type: Type.STRING, enum: ["multi", "single"] },
-                conditionUpdates: {
-                    type: Type.ARRAY,
-                    items: {
-                        type: Type.OBJECT,
-                        properties: {
-                            id: { type: Type.STRING },
-                            met: { type: Type.BOOLEAN },
-                            reason: { type: Type.STRING },
-                        },
-                        required: ["id", "met"]
-                    }
-                },
-                attemptLogAdd: {
-                    type: Type.ARRAY,
-                    items: {
-                        type: Type.OBJECT,
-                        properties: {
-                            approach: { type: Type.STRING },
-                            outcome: { type: Type.STRING, enum: ["failed", "partial", "success"] },
-                            note: { type: Type.STRING },
-                        },
-                        required: ["approach", "outcome", "note"]
-                    }
-                },
-                npcMemoryUpdates: {
-                    type: Type.OBJECT,
-                    description: "Map of npcId -> memory delta",
-                },
-                sceneRecapUpdate: { type: Type.STRING },
-            }
-        },
-        suggestedAdvanceReason: {
-            type: Type.STRING,
-            description: "If recommending checkpoint advance, explain why in one short sentence."
         },
         hint: {
             type: Type.STRING,
@@ -558,19 +218,6 @@ export const generateNextTurn = async (
   const currentChapter = STORY_CHAPTERS.find(c => c.id === currentState.story.chapterId);
   const currentCheckpoint = getCurrentCheckpoint(currentState.story.chapterId, currentState.story.checkpointIndex);
   const statCap = getDynamicStatCap(currentState.story.chapterId);
-  const useDurableMemory = !!currentCheckpoint && currentState.story.chapterId !== "chapter-intro";
-  const historyWindow = useDurableMemory ? HISTORY_WINDOW_DURABLE : HISTORY_WINDOW_DEFAULT;
-  const checkpointMemory = useDurableMemory && currentCheckpoint
-    ? createDefaultCheckpointMemory(
-        currentCheckpoint,
-        currentState.checkpointMemory?.[currentCheckpoint.id],
-        currentState.turnCount
-      )
-    : null;
-  const compactCheckpointMemory = checkpointMemory ? compactMemoryForPrompt(checkpointMemory) : null;
-  const checkpointConditions = currentCheckpoint ? getCheckpointConditions(currentCheckpoint) : [];
-  const summaryBase = currentState.globalStorySummary || currentState.storySummary;
-  const summaryStale = useDurableMemory && ((currentState.turnCount - (currentState.lastGlobalSummaryTurn || 0)) >= SUMMARY_STALE_TURNS);
 
   const name = currentState.identity.name;
   const identityInstruction = name
@@ -578,7 +225,7 @@ export const generateNextTurn = async (
     : `You do not know your name yet.`;
 
   const recentHistory = history
-    .slice(-historyWindow)
+    .slice(-12)
     .map((entry) => `[${entry.type}]: ${entry.content}`)
     .join("\n");
 
@@ -591,7 +238,6 @@ export const generateNextTurn = async (
   let travelInstruction = "";
   let tutorialOverride = "";
   let hintInstruction = "";
-  let durableMemoryInstruction = "";
 
   // --- HINT REQUEST LOGIC ---
   if (userThought.trim().toLowerCase() === "hint!") {
@@ -824,40 +470,11 @@ export const generateNextTurn = async (
         `;
     }
 
-    if (useDurableMemory && checkpointMemory) {
-      const triggerMode = getCheckpointTriggerMode(currentCheckpoint);
-      const conditionsForPrompt = checkpointConditions.map((condition) => ({
-        id: condition.id,
-        required: condition.required,
-        text: condition.text,
-        met: !!checkpointMemory.conditionStatus[condition.id],
-      }));
-
-      durableMemoryInstruction = `
-      *** DURABLE SCENE MEMORY (ACTIVE) ***
-      CHECKPOINT ID: ${currentCheckpoint.id}
-      TRIGGER MODE: ${triggerMode.toUpperCase()}
-      CONDITIONS (MUST TRACK ACCURATELY): ${JSON.stringify(conditionsForPrompt)}
-      CHECKPOINT MEMORY SNAPSHOT: ${JSON.stringify(compactCheckpointMemory)}
-      GLOBAL STORY SUMMARY: ${summaryBase}
-
-      MANDATORY MEMORY RULES:
-      1. Return 'systemUpdates.memoryUpdates' every turn for this checkpoint with checkpointId "${currentCheckpoint.id}".
-      2. Update condition flags only when evidence appears in this turn. Do not fabricate progress.
-      3. If an approach is attempted, add a short attempt record in 'attemptLogAdd'.
-      4. If an NPC interaction changes stance/trust/facts, update npcMemoryUpdates using a stable npc id.
-      5. Maintain continuity: do not narrate first-time introductions for NPCs with existing memory.
-      6. If you recommend advancement, set:
-         - systemUpdates.advanceStory = true
-         - systemUpdates.suggestedAdvanceReason (one concise line)
-      7. If trigger mode is 'multi', do NOT recommend advance unless all required conditions are met.
-      8. If trigger mode is 'single', do NOT recommend advance until condition id "single_success" is met.
-      9. Keep sceneRecapUpdate concise (max 1 sentence).
-      10. ${summaryStale ? "SUMMARY IS STALE: You MUST provide storySummaryUpdate this turn." : "Provide storySummaryUpdate whenever the scene state materially changes."}
-      `;
-    }
-
     contextInstructions = `
+    === NARRATIVE MEMORY ===
+    STORY SO FAR: ${currentState.storySummary}
+    AT THIS SCENE (what has been tried and established): ${currentState.checkpointNotes || "Nothing established yet — start of scene."}
+
     === WORLD TRUTH ===
     MACRO-LOCATION: ${currentChapter?.setting}
     MICRO-LOCATION: ${currentState.location}
@@ -875,7 +492,6 @@ export const generateNextTurn = async (
     ${travelInstruction}
     ${complicationInstruction}
     ${hintInstruction}
-    ${durableMemoryInstruction}
 
     === ANTI-HANDHOLDING PROTOCOL (APPLIES IF NOT IN TUTORIAL) ===
     ${!isTutorial ? `
@@ -998,13 +614,6 @@ export const generateNextTurn = async (
   }
 
   const currentPosture = getNarrativePosture(currentState);
-  const promptState = useDurableMemory
-    ? {
-        ...currentState,
-        checkpointMemory: checkpointMemory ? { [checkpointMemory.checkpointId]: compactCheckpointMemory } : {},
-        globalStorySummary: summaryBase,
-      }
-    : currentState;
 
   const systemPrompt = `
     ROLE: Narrative Engine (Noir/Interactive Fiction).
@@ -1034,17 +643,25 @@ export const generateNextTurn = async (
     - Strong examples: "Very Dodgy Motel, The Tub", "Creaking Bar Stool, Blue Note Jazz", "Room 204, The Closet".
     - Keep it vivid and concrete. Avoid generic text like "Motel room" or "Jazz club".
 
+    *** MANDATORY OUTPUT FIELD: checkpointNotesUpdate ***
+    - ON EVERY TURN (except hint turns), you MUST provide 'systemUpdates.checkpointNotesUpdate'.
+    - Write what has been tried, revealed, and established at THIS checkpoint. Max 200 chars. Past tense, third person.
+    - Replace the previous value entirely — do NOT append.
+    - GOOD: "Bouncer rejected $20 bribe. Cover story as press failed. Attempting service entrance."
+    - BAD: Copying the WIN CONDITION text. Only record what the player has already done.
+    - Set to "" (empty string) when advanceStory is true.
+
     CORE PRINCIPLES:
     1. **VARIED ACKNOWLEDGMENT**: Never use the same opening structure twice in a row.
       Rotate between: rhetorical questions, declarative acceptance, sarcastic agreement,
-      self-coaching, situational setup, direct execution, philosophical observation, etc.
+      self-coaching, situational setup, direct execution, philosophical observation, etc
 
-    2. **PERSONALITY BEATS**: Insert self-talk every 2-3 sentences. Break up prose with:
-       - Self-address using your name
+    2. **PERSONALITY BEATS**: Insert self-talk every now and then, use sparsely. Break up prose with:
        - Commentary on what's happening
        - Questions to yourself
        - Observations about your situation
        - Dark jokes about the circumstances
+       - Refer to yourself in third person as a roast
 
     3. **NEVER PURE NARRATION**: Every action must have personality.
        Don't describe events—comment on them as they happen.
@@ -1080,10 +697,13 @@ export const generateNextTurn = async (
     1. **CHECK TRIGGER**: Does user action satisfy 'WIN CONDITION'? -> 'advanceStory: true'.
        *EXCEPTION*: If an Active Puzzle exists and is NOT solved, 'advanceStory' MUST be FALSE.
     2. **STAT CHECK**: If statReq exists, strictly enforce it via Soft Blocking.
+    3. **ON ADVANCE**: When setting advanceStory: true, you MUST ALSO:
+       - Set storySummaryUpdate (3-4 sentences, whole story so far in past tense, max 600 chars).
+       - Set checkpointNotesUpdate to "" (empty string) to clear the scene memory.
     ${randomEventInstruction}
 
     CURRENT STATE:
-    ${JSON.stringify(promptState, null, 2)}
+    ${JSON.stringify(currentState, null, 2)}
 
     RECENT LOG:
     ${recentHistory}
@@ -1167,16 +787,12 @@ export const generateNextTurn = async (
         systemUpdates.locationUpdate = currentState.location;
     }
 
-    // NAMING GUARD: The NAMING turn must never set currentInjury. The AI can hallucinate an
-    // injury from the generic injury instruction during naming, which would cause subsequent
-    // turns to show "INJURY STATUS UPDATED" instead of "NEW TRAUMA DETECTED".
+    // NAMING GUARD: The NAMING turn must never set currentInjury.
     if (phase === GamePhase.NAMING && parsedResponse.systemUpdates?.currentInjury) {
         delete (parsedResponse.systemUpdates as any).currentInjury;
     }
 
-    // CUSTOM WOUND GUARD: If a customStartWound is configured and the player hasn't examined the
-    // injury yet (currentInjury is null), prevent the AI from spontaneously pre-setting any injury.
-    // This fires on every turn where advanceStory is NOT true (i.e., not the examination turn).
+    // CUSTOM WOUND GUARD
     if (
         currentState.config?.customStartWound &&
         !currentState.currentInjury &&
@@ -1196,7 +812,6 @@ export const generateNextTurn = async (
         }
 
         if (idx === 0) {
-            // Scene 1: Inspect injury -> always force the correct wound (never trust AI value here)
             const configWound = currentState.config?.customStartWound?.trim();
             const legacyStateWound = currentState.currentInjury
                 ?.replace(/\s*\(EXAMINED\)\s*/gi, '')
@@ -1205,11 +820,9 @@ export const generateNextTurn = async (
 
             parsedResponse.systemUpdates.currentInjury = effectiveIntroWound;
         } else if (idx === 1) {
-            // Scene 2: Towel -> guaranteed health boost
             parsedResponse.systemUpdates.resourceChanges.health = 20;
             parsedResponse.systemUpdates.resourceChanges.healthReason = "Wound bound tightly (+20)";
         } else if (idx === 2) {
-            // Scene 3: Bed -> guaranteed focus boost
             parsedResponse.systemUpdates.resourceChanges.focus = 15;
             parsedResponse.systemUpdates.resourceChanges.focusReason = "Mind cleared by rest (+15)";
         }
@@ -1218,6 +831,18 @@ export const generateNextTurn = async (
     // Mutual exclusivity: don't trigger a puzzle if advancing the story
     if (parsedResponse.systemUpdates?.advanceStory && parsedResponse.systemUpdates?.triggerPuzzle) {
         delete parsedResponse.systemUpdates.triggerPuzzle;
+    }
+
+    // Force-clear checkpointNotesUpdate on advance (safety net if AI forgot)
+    if (parsedResponse.systemUpdates?.advanceStory) {
+        (parsedResponse.systemUpdates as any).checkpointNotesUpdate =
+            parsedResponse.systemUpdates.checkpointNotesUpdate ?? "";
+    }
+
+    // Trim storySummaryUpdate to prevent runaway growth
+    if (parsedResponse.systemUpdates?.storySummaryUpdate) {
+        parsedResponse.systemUpdates.storySummaryUpdate =
+            parsedResponse.systemUpdates.storySummaryUpdate.slice(0, 600);
     }
 
     // Random/duplicate puzzle guard & context sanitization
@@ -1231,7 +856,6 @@ export const generateNextTurn = async (
              if (isSolved || hasUnmetStatRequirement) {
                  delete parsedResponse.systemUpdates.triggerPuzzle;
              } else {
-                 // Force overwrite context to prevent AI from embedding the solution
                  parsedResponse.systemUpdates.triggerPuzzle = {
                      type: currentCheckpoint.puzzleConfig.type,
                      solution: currentCheckpoint.puzzleConfig.solution,
@@ -1241,8 +865,7 @@ export const generateNextTurn = async (
         }
     }
 
-    // Inject blockedByRequirement for Issue 8 (puzzle requirement guidance card)
-    // Done server-side so it's always accurate regardless of what the AI returns.
+    // Inject blockedByRequirement for puzzle requirement guidance card
     if (currentCheckpoint?.statReq && currentCheckpoint?.puzzleConfig) {
       if (!parsedResponse.systemUpdates) {
         parsedResponse.systemUpdates = {} as any;
@@ -1255,92 +878,11 @@ export const generateNextTurn = async (
         if (playerStatValue < currentCheckpoint.statReq.level) {
           su.blockedByRequirement = { stat: reqStat, required: currentCheckpoint.statReq.level };
         } else {
-          su.blockedByRequirement = null; // Requirement now met — clear the card
+          su.blockedByRequirement = null;
         }
       } else {
-        su.blockedByRequirement = null; // Puzzle solved — clear the card
+        su.blockedByRequirement = null;
       }
-    }
-
-    if (useDurableMemory && currentCheckpoint && checkpointMemory) {
-      const su = parsedResponse.systemUpdates!;
-      const requestedAdvance = !!su.advanceStory;
-
-      let sanitizedMemoryUpdates = sanitizeMemoryUpdates(su.memoryUpdates);
-      if (
-        requestedAdvance &&
-        getCheckpointTriggerMode(currentCheckpoint) === "single" &&
-        (!sanitizedMemoryUpdates?.conditionUpdates || sanitizedMemoryUpdates.conditionUpdates.length === 0)
-      ) {
-        const singleCondition = getCheckpointConditions(currentCheckpoint).find((condition) => condition.required);
-        sanitizedMemoryUpdates = {
-          ...(sanitizedMemoryUpdates || {}),
-          conditionUpdates: [
-            {
-              id: singleCondition?.id || "single_success",
-              met: true,
-              reason: "Auto-marked from advance recommendation in single-trigger mode.",
-            },
-          ],
-        };
-      }
-
-      if (sanitizedMemoryUpdates) {
-        sanitizedMemoryUpdates.checkpointId = currentCheckpoint.id;
-        sanitizedMemoryUpdates.triggerMode = getCheckpointTriggerMode(currentCheckpoint);
-        su.memoryUpdates = sanitizedMemoryUpdates;
-      } else {
-        delete su.memoryUpdates;
-      }
-
-      const projectedMemory = mergeCheckpointMemory(
-        checkpointMemory,
-        sanitizedMemoryUpdates,
-        currentState.turnCount + 1
-      );
-
-      const guardrailResult = evaluateAdvanceGuardrail(
-        currentCheckpoint,
-        projectedMemory,
-        requestedAdvance,
-        parsedResponse.narrativeSegment || ""
-      );
-
-      if (requestedAdvance && !guardrailResult.allowed) {
-        su.advanceStory = false;
-        su.suggestedAdvanceReason = `Blocked by guardrail: ${guardrailResult.reason}`;
-      }
-
-      const shouldRefreshSummary =
-        !!su.advanceStory ||
-        (summaryStale && !!projectedMemory.sceneRecap);
-
-      if (shouldRefreshSummary && !su.storySummaryUpdate) {
-        su.storySummaryUpdate = buildFallbackSummary(
-          summaryBase,
-          currentCheckpoint,
-          projectedMemory.sceneRecap || parsedResponse.narrativeSegment || "Progress continued."
-        );
-      }
-
-      const memoryPayloadChars = JSON.stringify(compactMemoryForPrompt(projectedMemory)).length;
-      const promptTokens = response.usageMetadata?.promptTokenCount || 0;
-      console.log(
-        JSON.stringify({
-          event: requestedAdvance
-            ? su.advanceStory
-              ? "advance_allowed"
-              : "advance_blocked"
-            : "advance_not_requested",
-          checkpointId: currentCheckpoint.id,
-          requestedAdvance,
-          allowedAdvance: !!su.advanceStory,
-          reason: requestedAdvance ? (su.advanceStory ? "guardrail_passed" : guardrailResult.reason) : "not_requested",
-          historyWindow,
-          promptTokens,
-          memoryPayloadChars,
-        })
-      );
     }
 
     if (response.usageMetadata) {
