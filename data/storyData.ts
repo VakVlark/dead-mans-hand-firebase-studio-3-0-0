@@ -35,7 +35,8 @@ export const CHAPTER_MAP: ChapterMap[] = [
     checkpoints: [
       { id: "c1-scene-1", title: "5 Star Experience" },
       { id: "c1-scene-2", title: "Wonderful Handwriting" },
-      { id: "c1-scene-3", title: "Knock Knock" }
+      { id: "c1-scene-3", title: "Knock Knock" },
+      { id: "c1-scene-4", title: "The City" }
     ]
   },
   {

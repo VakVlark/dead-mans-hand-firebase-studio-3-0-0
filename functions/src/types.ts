@@ -8,7 +8,7 @@ export enum MessageType {
   ERROR = 'ERROR',
   ACTION = 'ACTION',
   TUTORIAL = 'TUTORIAL',
-  OBSERVATION = 'OBSERVATION'
+  OBSERVATION = 'OBSERVATION',
 }
 
 export interface LogEntry {
@@ -40,6 +40,13 @@ export interface PlayerIdentity {
 }
 
 export type PuzzleType = 'CIPHER' | 'KEYPAD' | 'DIAL';
+export type TriggerMode = 'multi' | 'single';
+
+export interface CheckpointCondition {
+  id: string;
+  text: string;
+  required: boolean;
+}
 
 export interface Checkpoint {
   id: string;
@@ -48,6 +55,9 @@ export interface Checkpoint {
   triggerCondition: string;
   hiddenTruth: string;
   distance: 'immediate' | 'short' | 'far';
+  triggerMode?: TriggerMode;
+  conditions?: CheckpointCondition[];
+  singleSuccessCondition?: string;
   statReq?: {
     stat: string;
     level: number;
@@ -96,7 +106,55 @@ export interface GameConfig {
   customStartWound?: string;
   customFinalNote?: string;
   benefactorPortrait?: string;
+  solveByTime?: string;
+  turnsWarningEnabled?: boolean;
   ownerEmail?: string;
+}
+
+export interface CheckpointAttempt {
+  approach: string;
+  outcome: 'failed' | 'partial' | 'success';
+  note: string;
+}
+
+export interface CheckpointNpcMemory {
+  stance: string;
+  trust: number;
+  knownFacts: string[];
+  unresolvedThreads: string[];
+  lastBeat: string;
+}
+
+export interface CheckpointMemory {
+  checkpointId: string;
+  triggerMode: TriggerMode;
+  conditionStatus: Record<string, boolean>;
+  attemptLog: CheckpointAttempt[];
+  npcMemory: Record<string, CheckpointNpcMemory>;
+  sceneRecap: string;
+  lastUpdatedTurn: number;
+}
+
+export interface NpcMemoryUpdate {
+  stance?: string;
+  trustDelta?: number;
+  knownFactsAdd?: string[];
+  unresolvedThreadsAdd?: string[];
+  clearUnresolvedThreads?: string[];
+  lastBeat?: string;
+}
+
+export interface MemoryUpdates {
+  checkpointId?: string;
+  triggerMode?: TriggerMode;
+  conditionUpdates?: Array<{
+    id: string;
+    met: boolean;
+    reason?: string;
+  }>;
+  attemptLogAdd?: CheckpointAttempt[];
+  npcMemoryUpdates?: Record<string, NpcMemoryUpdate>;
+  sceneRecapUpdate?: string;
 }
 
 export interface GameState {
@@ -108,6 +166,7 @@ export interface GameState {
   inventory: string[];
   currentInjury: string | null;
   storySummary: string;
+  globalStorySummary?: string;
   resources: {
     health: number;
     focus: number;
@@ -117,9 +176,13 @@ export interface GameState {
   turnCount: number;
   location: string;
   isGameOver: boolean;
+  isMercyEnding?: 'timer' | 'turns' | null;
   activePuzzle?: ActivePuzzle;
   solvedPuzzleIds: string[];
   lastDirectorNote: string;
+  checkpointMemory?: Record<string, CheckpointMemory>;
+  lastGlobalSummaryTurn?: number;
+  turnsWarningTriggered?: boolean;
 }
 
 export interface GeminiResponse {
@@ -161,6 +224,8 @@ export interface GeminiResponse {
     };
     hint?: string;
     blockedByRequirement?: { stat: 'health' | 'focus'; required: number } | null;
+    memoryUpdates?: MemoryUpdates;
+    suggestedAdvanceReason?: string;
   };
   tokenUsage?: {
     inputTokens: number;
@@ -174,7 +239,5 @@ export enum GamePhase {
   BOOT = 'BOOT',
   NAMING = 'NAMING',
   PLAYING = 'PLAYING',
-  ENDED = 'ENDED'
+  ENDED = 'ENDED',
 }
-
-
