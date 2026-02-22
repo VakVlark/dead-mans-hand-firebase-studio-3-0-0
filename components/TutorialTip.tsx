@@ -8,7 +8,7 @@ interface TutorialTipProps {
   label?: string; // Optional override for the "Tutorial Hint" text
 }
 
-export const TutorialTip: React.FC<TutorialTipProps> = ({ content, id, label = "Tutorial Hint" }) => {
+const TutorialTipComponent: React.FC<TutorialTipProps> = ({ content, id, label = "Tutorial Hint" }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -39,3 +39,6 @@ export const TutorialTip: React.FC<TutorialTipProps> = ({ content, id, label = "
     </div>
   );
 };
+
+export const TutorialTip = React.memo(TutorialTipComponent);
+TutorialTip.displayName = 'TutorialTip';

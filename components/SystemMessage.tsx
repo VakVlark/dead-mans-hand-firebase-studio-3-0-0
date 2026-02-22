@@ -9,7 +9,7 @@ interface SystemMessageProps {
   id?: string;
 }
 
-export const SystemMessage: React.FC<SystemMessageProps> = ({ content, type = 'info', label, id }) => {
+const SystemMessageComponent: React.FC<SystemMessageProps> = ({ content, type = 'info', label, id }) => {
   const msgRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -174,3 +174,6 @@ export const SystemMessage: React.FC<SystemMessageProps> = ({ content, type = 'i
     </div>
   );
 };
+
+export const SystemMessage = React.memo(SystemMessageComponent);
+SystemMessage.displayName = 'SystemMessage';

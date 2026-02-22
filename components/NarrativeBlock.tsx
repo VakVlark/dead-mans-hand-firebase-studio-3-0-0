@@ -13,26 +13,28 @@ export const NarrativeBlock: React.FC<NarrativeBlockProps> = ({ text, id }) => {
   useLayoutEffect(() => {
     if (!containerRef.current) return;
 
-    // Select all word spans
     const words = containerRef.current.querySelectorAll('.word');
+    const mobileViewport = window.matchMedia('(max-width: 768px)').matches;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // Animate words: "Rolling" effect
-    // We delay slightly to allow the screen to scroll to position first
+    if (reducedMotion) {
+      gsap.set(words, { opacity: 1, y: 0 });
+      return;
+    }
+
     gsap.fromTo(
       words,
       { 
         opacity: 0, 
-        y: 5,
-        filter: 'blur(2px)' // Slight blur for that "forming" thought look
+        y: mobileViewport ? 3 : 5
       },
       { 
         opacity: 1, 
         y: 0, 
-        filter: 'blur(0px)',
-        duration: 0.8, 
-        stagger: 0.04, // Rolling speed: distinct but fluid
+        duration: mobileViewport ? 0.45 : 0.8, 
+        stagger: mobileViewport ? 0.022 : 0.04,
         ease: "power2.out",
-        delay: 0.4 // Wait for scroll
+        delay: mobileViewport ? 0.14 : 0.4
       }
     );
   }, []);
@@ -46,7 +48,7 @@ export const NarrativeBlock: React.FC<NarrativeBlockProps> = ({ text, id }) => {
         return (
           <p key={pIdx} className="block relative">
              {paragraph.split(' ').map((word, wIdx) => (
-               <span key={wIdx} className="word inline-block opacity-0 mr-[0.3em]">
+               <span key={wIdx} className="word inline-block opacity-0 mr-[0.3em]" style={{ willChange: 'transform, opacity' }}>
                  {word}
                </span>
              ))}

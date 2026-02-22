@@ -1,11 +1,8 @@
-
-import React, { useState, useEffect, useRef } from 'react';
+﻿
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { GameState, LogEntry, MessageType, GamePhase, GameMode, GameConfig, PlayerStats } from './types';
 import { generateNextTurn, verifyAdminPanelPassword } from './services/geminiService';
 import { createNewGame, subscribeToGame, saveTurn } from './services/firebaseService';
-import { NarrativeBlock } from './components/NarrativeBlock';
-import { SystemMessage } from './components/SystemMessage';
-import { TutorialTip } from './components/TutorialTip';
 import { InputBar } from './components/InputBar';
 import { HUD } from './components/HUD';
 import { AdminPanel } from './components/AdminPanel';
@@ -16,8 +13,7 @@ import { EndingSequence } from './components/EndingSequence';
 import { ThinkingLoader } from './components/ThinkingLoader';
 import { CinematicBackground } from './components/CinematicBackground';
 import { BleedingQuestionMark } from './components/BleedingQuestionMark';
-import { ObservationBlock } from './components/ObservationBlock';
-import { FloatingTimerCard } from './components/FloatingTimerCard';
+import { LogFeed } from './components/LogFeed';
 import { CHAPTER_MAP, getCheckpointId } from './data/storyData';
 
 // --- CONFIGURATION ---
@@ -27,11 +23,15 @@ const TURNS_WARNING_THRESHOLD = 300;
 const DEMO_MAX_PLAYS = 2;
 const DEMO_STORAGE_KEY = 'dmh_demo_count';
 const SCROLL_TO_BOTTOM_VIEWPORT_THRESHOLD = 2;
-const MIN_SCROLL_TO_BOTTOM_DURATION_MS = 550;
-const MAX_SCROLL_TO_BOTTOM_DURATION_MS = 2200;
+const MIN_SCROLL_TO_BOTTOM_DURATION_MS = 420;
+const MAX_SCROLL_TO_BOTTOM_DURATION_MS = 1500;
+const MOBILE_MIN_SCROLL_TO_BOTTOM_DURATION_MS = 280;
+const MOBILE_MAX_SCROLL_TO_BOTTOM_DURATION_MS = 580;
+const DESKTOP_CONTENT_SCROLL_DURATION_MS = 950;
+const MOBILE_CONTENT_SCROLL_DURATION_MS = 500;
 const ADMIN_UNLOCK_STORAGE_KEY = 'dmh_admin_unlock';
 // Easy master toggle for the tutorial "HOW TO USE" helper.
-const ENABLE_HOW_TO_USE_TUTORIAL = true;
+const ENABLE_HOW_TO_USE_TUTORIAL = false;
 
 const getDemoPlaysCount = () => parseInt(localStorage.getItem(DEMO_STORAGE_KEY) || '0', 10);
 const incrementDemoPlays = () => localStorage.setItem(DEMO_STORAGE_KEY, String(getDemoPlaysCount() + 1));
@@ -77,7 +77,19 @@ const INITIAL_STATE: GameState = {
   lastDirectorNote: "",
 };
 
-// Custom slow scroll function with offset
+let contentScrollAnimationRef: number | null = null;
+
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isMobileViewport = () => window.matchMedia('(max-width: 768px)').matches;
+
+const cancelContentScrollAnimation = () => {
+  if (contentScrollAnimationRef !== null) {
+    window.cancelAnimationFrame(contentScrollAnimationRef);
+    contentScrollAnimationRef = null;
+  }
+};
+
+// Custom smooth scroll function with offset
 const smoothScrollTo = (elementId: string) => {
   const element = document.getElementById(elementId);
   if (!element) return;
@@ -88,16 +100,28 @@ const smoothScrollTo = (elementId: string) => {
   
   const startPosition = window.scrollY;
   const distance = offsetPosition - startPosition;
-  const duration = 2000; 
+  const duration = isMobileViewport() ? MOBILE_CONTENT_SCROLL_DURATION_MS : DESKTOP_CONTENT_SCROLL_DURATION_MS;
+
+  if (prefersReducedMotion() || Math.abs(distance) < 24) {
+    cancelContentScrollAnimation();
+    window.scrollTo(0, offsetPosition);
+    return;
+  }
+
+  cancelContentScrollAnimation();
   let start: number | null = null;
   
-  window.requestAnimationFrame(function step(timestamp) {
+  contentScrollAnimationRef = window.requestAnimationFrame(function step(timestamp) {
     if (!start) start = timestamp;
     const progress = timestamp - start;
     const percentage = Math.min(progress / duration, 1);
     const ease = 1 - Math.pow(1 - percentage, 4);
     window.scrollTo(0, startPosition + distance * ease);
-    if (progress < duration) window.requestAnimationFrame(step);
+    if (progress < duration) {
+      contentScrollAnimationRef = window.requestAnimationFrame(step);
+    } else {
+      contentScrollAnimationRef = null;
+    }
   });
 };
 
@@ -193,14 +217,14 @@ const App: React.FC = () => {
   };
 
   const handleTimerExpired = () => {
-      // Idempotent — safe to call even with stale closure state.
+      // Idempotent â€” safe to call even with stale closure state.
       // The id-based guard prevents duplicate entries.
       setLog(prev => {
           if (prev.some(e => e.id === 'timer-expired')) return prev;
           return [...prev, {
               id: 'timer-expired',
               type: MessageType.SYSTEM,
-              content: "It is important that you take a moment to read this now — you can complete the rest of the investigation on your own time afterwards.",
+              content: "It is important that you take a moment to read this now â€” you can complete the rest of the investigation on your own time afterwards.",
               metadata: { alertLevel: 'critical', label: 'YOUR TIME HAS EXPIRED' }
           }];
       });
@@ -225,11 +249,24 @@ const App: React.FC = () => {
       const startY = window.scrollY;
       const targetY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const distance = targetY - startY;
-      if (Math.abs(distance) < 2) return;
+      const mobileViewport = isMobileViewport();
+      const reducedMotion = prefersReducedMotion();
+      if (Math.abs(distance) < 24) {
+          window.scrollTo(0, targetY);
+          return;
+      }
+      if (reducedMotion) {
+          cancelScrollToBottomAnimation();
+          window.scrollTo(0, targetY);
+          return;
+      }
 
       const duration = Math.min(
-          MAX_SCROLL_TO_BOTTOM_DURATION_MS,
-          Math.max(MIN_SCROLL_TO_BOTTOM_DURATION_MS, Math.abs(distance) * 0.45)
+          mobileViewport ? MOBILE_MAX_SCROLL_TO_BOTTOM_DURATION_MS : MAX_SCROLL_TO_BOTTOM_DURATION_MS,
+          Math.max(
+              mobileViewport ? MOBILE_MIN_SCROLL_TO_BOTTOM_DURATION_MS : MIN_SCROLL_TO_BOTTOM_DURATION_MS,
+              Math.abs(distance) * (mobileViewport ? 0.28 : 0.36)
+          )
       );
 
       let startTime: number | null = null;
@@ -379,7 +416,7 @@ const App: React.FC = () => {
       if (firstNewEntry && (firstNewEntry.type === MessageType.NARRATIVE || firstNewEntry.type === MessageType.SYSTEM || firstNewEntry.type === MessageType.ACTION || firstNewEntry.type === MessageType.TUTORIAL)) {
         requestAnimationFrame(() => smoothScrollTo(firstNewEntry.id));
       } else if (firstNewEntry?.type === MessageType.THOUGHT) {
-        logEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        logEndRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
       }
       prevLogLengthRef.current = log.length;
     }
@@ -387,7 +424,7 @@ const App: React.FC = () => {
 
   // Loader Scroll
   useEffect(() => {
-    if (isLoading) requestAnimationFrame(() => logEndRef.current?.scrollIntoView({ behavior: 'smooth' }));
+    if (isLoading) requestAnimationFrame(() => logEndRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' }));
   }, [isLoading]);
 
   useEffect(() => {
@@ -424,6 +461,7 @@ const App: React.FC = () => {
   useEffect(() => {
       return () => {
           cancelScrollToBottomAnimation();
+          cancelContentScrollAnimation();
       };
   }, []);
 
@@ -813,7 +851,7 @@ const App: React.FC = () => {
     await executeTurn(thought, gameState, newLog);
   };
 
-  const handleInteractionClick = (entry: LogEntry) => {
+  const handleInteractionClick = useCallback((entry: LogEntry) => {
       if (isSpectator) return;
       if (entry.id.startsWith('how-to-use-')) {
           setIsHowToUseOpen(true);
@@ -821,7 +859,7 @@ const App: React.FC = () => {
       }
       if (!entry.metadata?.puzzleData) return;
       setGameState(prev => ({ ...prev, activePuzzle: { isActive: true, type: entry.metadata!.puzzleData!.type, solution: entry.metadata!.puzzleData!.solution, context: entry.metadata!.puzzleData!.context, difficulty: 'easy' } }));
-  };
+  }, [isSpectator]);
 
   const handlePuzzleSolve = () => {
       const solution = gameState.activePuzzle?.solution;
@@ -908,8 +946,8 @@ const App: React.FC = () => {
                               {(() => {
                                   const remaining = DEMO_MAX_PLAYS - getDemoPlaysCount();
                                   return remaining > 0
-                                      ? `Trial Version • ${DEMO_TURN_LIMIT} Turns • ${remaining} attempt${remaining === 1 ? '' : 's'} remaining`
-                                      : 'No trials remaining — enter a Case ID below';
+                                      ? `Trial Version â€¢ ${DEMO_TURN_LIMIT} Turns â€¢ ${remaining} attempt${remaining === 1 ? '' : 's'} remaining`
+                                      : 'No trials remaining â€” enter a Case ID below';
                               })()}
                           </div>
                       </div>
@@ -1081,102 +1119,12 @@ const App: React.FC = () => {
         <div className="max-w-3xl mx-auto px-6 pt-12 pb-72 min-h-screen flex flex-col">
             <div className="flex flex-col gap-8">
             <BleedingQuestionMark />
-            {(() => {
-                const isGift = !!(gameState.config?.recipientName || gameState.config?.senderName || gameState.config?.customFinalNote);
-                const showGiftTimer = isGift && !!gameState.config?.solveByTime;
-                const rendered: React.ReactNode[] = [];
-
-                log.forEach((entry) => {
-                    let node: React.ReactNode = null;
-                    switch (entry.type) {
-                        case MessageType.NARRATIVE:
-                            node = <NarrativeBlock key={entry.id} id={entry.id} text={entry.content} />;
-                            break;
-                        case MessageType.SYSTEM: {
-                            if (entry.id === 'timer-expired') {
-                                node = (
-                                        <div key={entry.id} id={entry.id} className="w-full max-w-lg mx-auto my-8 scroll-mt-32">
-                                            <div className="timer-expired-card border-2 border-blood/60 bg-blood/10 px-8 py-6 font-typewriter text-center space-y-3">
-                                                <div className="text-blood text-base md:text-lg uppercase tracking-[0.18em] font-bold">YOUR TIME HAS EXPIRED</div>
-                                                <div className="text-ink text-base md:text-lg leading-relaxed">
-                                                    It is important that you take a moment to read this now — you can complete the rest of the investigation on your own time afterwards.
-                                                </div>
-                                                <div className="text-ink-light/80 text-sm italic border-t border-blood/20 pt-3">
-                                                    Use the <span className="text-blood font-bold">MERCY — SHOW ENDING</span> button in your Dossier to read the final note.
-                                                </div>
-                                            </div>
-                                        </div>
-                                    );
-                            } else {
-                                node = <SystemMessage key={entry.id} id={entry.id} content={entry.content} type={entry.metadata?.alertLevel} label={entry.metadata?.label} />;
-                            }
-                            break;
-                        }
-                        case MessageType.OBSERVATION:
-                            node = <ObservationBlock key={entry.id} id={entry.id} text={entry.content} />;
-                            break;
-                        case MessageType.TUTORIAL:
-                            node = <TutorialTip key={entry.id} id={entry.id} content={entry.content} label={entry.metadata?.label} />;
-                            break;
-                        case MessageType.THOUGHT:
-                            node = <div key={entry.id} id={entry.id} className="self-end max-w-lg mb-8"><span className="font-typewriter text-ink-light italic text-lg border-b border-ink-faint pb-1 px-2 block transform -rotate-1">"{entry.content}"</span></div>;
-                            break;
-                        case MessageType.ACTION: {
-                            // Legacy mercy-note / turns-note entries no longer show chat buttons.
-                            // Note is accessible via Dossier "OPEN ENVELOPE" button.
-                            if (entry.id.startsWith('mercy-note-') || entry.id.startsWith('turns-note-')) {
-                                node = null;
-                            } else {
-                                node = (
-                                    <div key={entry.id} id={entry.id} className="flex justify-center my-6 scroll-mt-32">
-                                        <button
-                                            onClick={() => handleInteractionClick(entry)}
-                                            disabled={isSpectator}
-                                            className={`group relative inline-flex items-center justify-center px-8 py-3 font-typewriter font-bold text-white border-2 border-blood overflow-hidden transition-all duration-300
-                                            ${isSpectator
-                                                ? 'opacity-50 cursor-not-allowed bg-transparent'
-                                                : 'bg-blood/10 hover:bg-blood hover:text-white focus:outline-none focus:ring-2 focus:ring-blood focus:ring-offset-2 focus:ring-offset-black'
-                                            }`}
-                                        >
-                                            <span className="absolute w-0 h-0 transition-all duration-500 ease-out bg-white rounded-full group-hover:w-56 group-hover:h-56 opacity-10"></span>
-                                            <span className="relative flex items-center gap-2">
-                                                <span className="animate-pulse">*</span>
-                                                {entry.metadata?.label || `INSPECT: ${entry.content.replace("FOUND: ", "")}`}
-                                            </span>
-                                        </button>
-                                    </div>
-                                );
-                            }
-                            break;
-                        }
-                        default:
-                            node = null;
-                    }
-                    if (node) rendered.push(node);
-
-                    // After intro-2: inject gift timer
-                    if (entry.id === 'intro-2' && showGiftTimer && gameState.config) {
-                        rendered.push(
-                            <FloatingTimerCard key="gift-timer" config={gameState.config} />
-                        );
-                    }
-
-                    // After the "TUTORIAL COMPLETE" card: inject benefactor watching card for gift games
-                    if (entry.id.startsWith('tut-mechanics-') && isGift) {
-                        rendered.push(
-                            <SystemMessage
-                                key="benefactor-watching"
-                                id="benefactor-watching"
-                                content={'They can spectate your live progress'}
-                                type="checkpoint"
-                                label="YOUR BENEFACTOR COULD BE WATCHING YOUR EVERY THOUGHT"
-                            />
-                        );
-                    }
-                });
-
-                return rendered;
-            })()}
+            <LogFeed
+                log={log}
+                isSpectator={isSpectator}
+                gameConfig={gameState.config}
+                onInteractionClick={handleInteractionClick}
+            />
             
             {isLoading && <ThinkingLoader model={selectedModel} />}
 
@@ -1215,9 +1163,9 @@ const App: React.FC = () => {
                     <button
                         onClick={handleCloseMercyOverlay}
                         className="fixed top-4 right-4 z-[60] w-12 h-12 bg-blood text-white text-2xl font-bold rounded-full flex items-center justify-center hover:bg-blood/80 transition-colors shadow-lg"
-                        aria-label="Close — return to story"
+                        aria-label="Close â€” return to story"
                     >
-                        ×
+                        Ã—
                     </button>
                     <EndingSequence
                         config={gameState.config}
@@ -1298,3 +1246,5 @@ const App: React.FC = () => {
 };
 
 export default App;
+
+

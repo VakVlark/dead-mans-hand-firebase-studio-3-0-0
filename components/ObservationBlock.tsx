@@ -1,22 +1,24 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 
 interface ObservationBlockProps {
   id: string;
   text: string;
 }
 
-export const ObservationBlock: React.FC<ObservationBlockProps> = ({ id, text }) => {
-  const [rotation, setRotation] = useState(0);
+const getStableRotation = (id: string) => {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = ((hash * 31) + id.charCodeAt(i)) | 0;
+  }
+  return ((Math.abs(hash) % 301) - 150) / 100;
+};
 
-  useEffect(() => {
-    // Generate a random rotation between -1.5 and 1.5 degrees
-    setRotation(Math.random() * 3 - 1.5);
-  }, []);
-
-  const style: React.CSSProperties = {
+const ObservationBlockComponent: React.FC<ObservationBlockProps> = ({ id, text }) => {
+  const rotation = useMemo(() => getStableRotation(id), [id]);
+  const style = useMemo<React.CSSProperties>(() => ({
     transform: `rotate(${rotation}deg)`,
-  };
+  }), [rotation]);
 
   return (
     <div 
@@ -30,3 +32,6 @@ export const ObservationBlock: React.FC<ObservationBlockProps> = ({ id, text }) 
     </div>
   );
 };
+
+export const ObservationBlock = React.memo(ObservationBlockComponent);
+ObservationBlock.displayName = 'ObservationBlock';
