@@ -33,10 +33,10 @@ const LogFeedComponent: React.FC<LogFeedProps> = ({ log, isSpectator, gameConfig
                 <div className="timer-expired-card border-2 border-blood/60 bg-blood/10 px-8 py-6 font-typewriter text-center space-y-3">
                   <div className="text-blood text-base md:text-lg uppercase tracking-[0.18em] font-bold">YOUR TIME HAS EXPIRED</div>
                   <div className="text-ink text-base md:text-lg leading-relaxed">
-                    It is important that you take a moment to read this now â€” you can complete the rest of the investigation on your own time afterwards.
+                    It is important that you take a moment to read this now - you can complete the rest of the investigation on your own time afterwards.
                   </div>
                   <div className="text-ink-light/80 text-sm italic border-t border-blood/20 pt-3">
-                    Use the <span className="text-blood font-bold">MERCY â€” SHOW ENDING</span> button in your Dossier to read the final note.
+                    Use the <span className="text-blood font-bold">MERCY - SHOW ENDING</span> button in your Dossier to read the final note.
                   </div>
                 </div>
               </div>

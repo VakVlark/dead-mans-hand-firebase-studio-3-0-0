@@ -53,7 +53,7 @@ const responseSchema: Schema = {
     suggestedActions: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: "Optional flavor-only suggestions."
+      description: "Exactly 2 flavor-only suggestions on normal turns for setting the mood or scene; omitted in tutorial or hint interrupt."
     },
     systemUpdates: {
       type: Type.OBJECT,
@@ -312,6 +312,67 @@ const buildHintInstruction = (userThought: string): string => {
   `;
 };
 
+const shouldForceTutorialTowelAdvance = (
+  state: GameState,
+  userThought: string,
+  narrativeSegment: string,
+  alreadyAdvancing: boolean | undefined
+): boolean => {
+  if (alreadyAdvancing) return false;
+  if (state.story.chapterId !== "chapter-intro" || state.story.checkpointIndex !== 1) return false;
+  const thought = userThought.toLowerCase();
+  const narrative = narrativeSegment.toLowerCase();
+  const mentionsTowel = /\btowel\b/.test(thought);
+  const treatmentIntent = /\b(use|wrap|bandage|bind|dress|press|compress|apply|stabiliz|treat|clean)\b/.test(thought);
+  const treatmentLanded =
+    /\b(bandag|stabiliz|wrapped|bound|compression|pressure|bleeding (?:slowed|stopped|eased)|towel (?:around|over|against))\b/.test(narrative) ||
+    /\btowel\b.*\b(wound|injury|cut|blood)\b/.test(narrative);
+  return (mentionsTowel && treatmentIntent) || (mentionsTowel && treatmentLanded);
+};
+
+const extractGateKeywords = (text: string): Set<string> => {
+  const stopWords = new Set([
+    "the", "and", "with", "from", "that", "this", "when", "only", "once",
+    "after", "before", "into", "your", "player", "must", "then", "while",
+    "scene", "story", "goal", "turn", "through"
+  ]);
+  return new Set(
+    (text.toLowerCase().match(/\b[a-z]{4,}\b/g) || []).filter(word => !stopWords.has(word))
+  );
+};
+
+const sanitizeSuggestedActions = (
+  candidate: string[] | undefined,
+  userThought: string,
+  history: LogEntry[],
+  isTutorial: boolean,
+  hintRequested: boolean,
+  gateText: string
+): string[] => {
+  if (isTutorial || hintRequested) return [];
+
+  const gateKeywords = extractGateKeywords(gateText);
+  const recentLower = history
+    .slice(-16)
+    .map(entry => entry.content.replace(/\s+/g, " ").trim().toLowerCase());
+  const normalizedInput = userThought.replace(/\s+/g, " ").trim().toLowerCase();
+  const seen = new Set<string>();
+
+  return (candidate || [])
+    .map(item => item.replace(/\s+/g, " ").trim())
+    .filter(item => item.length >= 6 && item.length <= 110)
+    .filter(item => {
+      const lower = item.toLowerCase();
+      if (lower === normalizedInput) return false;
+      if (seen.has(lower)) return false;
+      if (recentLower.includes(lower)) return false;
+      if ([...gateKeywords].some(keyword => lower.includes(keyword))) return false;
+      seen.add(lower);
+      return true;
+    })
+    .slice(0, 2);
+};
+
 export const queryDirectorAsync = async (
   query: string,
   gameState: GameState,
@@ -446,6 +507,7 @@ export const generateNextTurn = async (
     - Reveal obvious solution objects directly.
     - Do not apply negative health/focus changes.
     - Do not emit suggestedActions.
+    - In intro checkpoint 2, if towel-based wound treatment appears, set advanceStory=true immediately even when combined with extra actions.
     `
     : "";
 
@@ -488,10 +550,31 @@ export const generateNextTurn = async (
   STYLE:
   - First-person hardboiled noir.
   - Vary sentence structure and openings.
-  - Do not echo user command; execute or react to it.
+  - Do not echo user command; execute, or react to it.
   - Mix deadpan, bitter, sharp humor depending on condition.
+  - Keep the protagonist highly active, self-aware, and skeptical of their own logic under pressure.
+  - Rarely use third-person self-reference to the protagonist's own name for irony (never in consecutive turns).
+  - Keep humor diverse and surprising; avoid stock noir cliches and repeated punchlines.
   FORBIDDEN PHRASES:
   ${NEGATIVE_WORDS.map(word => `- "${word}"`).join("\n")}
+  `;
+
+  const antiRepetitionModule = `
+  ANTI-REPETITION:
+  - Scan RECENT LOG TAIL before writing.
+  - Do not repeat exact sentences from recent turns.
+  - Avoid repeating the same opening word or cadence in consecutive narrative outputs.
+  - Vary paragraph rhythm: alternate compact jabs and longer observational flow.
+  `;
+
+  const suggestionsModule = `
+  SUGGESTIONS:
+  - Generate 2 UNIQUE and CREATIVE user inputs every non-tutorial, non-hint turn.
+  - Keep both suggestions flavor-only and non-progressing.
+  - 1 Noir Trope: Something cinematic but USELESS/IRONIC for the current context.
+  - 1 Intrusive Thought: Something reckless/absurd/funny.
+  - Suggestions must not help solve puzzles, satisfy goals, or advance scene gates.
+  - Avoid repeating suggestion wording from recent turns.
   `;
 
   const mechanicsModule = `
@@ -509,6 +592,11 @@ export const generateNextTurn = async (
   OUTPUT CONTRACT:
   - JSON only, matching schema.
   - Always provide systemUpdates.locationUpdate and systemUpdates.systemMessage.
+  - MANDATORY OUTPUT FIELD: ATMOSPHERE MESSAGE (systemUpdates.systemMessage).
+  - On every turn, systemUpdates.systemMessage is a short, third-person, present-tense observation.
+  - It should emphasize environment, immediate physical state, or rising pressure.
+  - It must not be a hint, instruction, mechanic, or guide.
+  - Return suggestedActions with exactly 2 entries on non-tutorial, non-hint turns.
   - Provide systemUpdates.sceneSummaryUpdate every non-hint turn.
   - Keep numbers as integers.
   - On advanceStory=true, also provide storySummaryUpdate and set sceneSummaryUpdate="".
@@ -536,6 +624,8 @@ export const generateNextTurn = async (
 
   ${outputContract}
   ${styleModule}
+  ${antiRepetitionModule}
+  ${suggestionsModule}
   ${mechanicsModule}
   ${sceneModule}
   ${memoryModule}
@@ -545,7 +635,7 @@ export const generateNextTurn = async (
   ${JSON.stringify(buildCompactStateSnapshot(currentState), null, 2)}
 
   RECENT LOG TAIL (for anti-repetition only):
-  ${history.slice(-8).map(entry => `[${entry.type}] ${entry.content}`).join("\n")}
+  ${history.slice(-16).map(entry => `[${entry.type}] ${entry.content}`).join("\n")}
 
   USER INPUT: "${userThought}"
   OUTPUT: JSON only.
@@ -602,6 +692,24 @@ export const generateNextTurn = async (
       su.locationUpdate = currentState.location;
     }
 
+    if (shouldForceTutorialTowelAdvance(currentState, userThought, parsedResponse.narrativeSegment || "", su.advanceStory)) {
+      su.advanceStory = true;
+    }
+
+    if (typeof su.systemMessage === "string") {
+      su.systemMessage = su.systemMessage.replace(/\s+/g, " ").trim();
+    }
+
+    const gateText = `${currentCheckpoint?.objective || ""} ${currentCheckpoint?.advanceCondition || ""}`;
+    parsedResponse.suggestedActions = sanitizeSuggestedActions(
+      parsedResponse.suggestedActions,
+      userThought,
+      history,
+      isTutorial,
+      hintRequested,
+      gateText
+    );
+
     if (!hintRequested && typeof su.sceneSummaryUpdate !== "string") {
       su.sceneSummaryUpdate = currentState.sceneSummary || "";
     }
@@ -634,6 +742,12 @@ export const generateNextTurn = async (
       } else if (idx === 1) {
         su.resourceChanges.health = 20;
         su.resourceChanges.healthReason = "Wound bound tightly (+20)";
+        const baseWound = (currentState.currentInjury || "")
+          .replace(/\s*\((EXAMINED|BANDAGED|STABILIZED|TREATED)\)\s*/gi, "")
+          .trim();
+        if (baseWound) {
+          su.currentInjury = `${baseWound} (BANDAGED)`;
+        }
       } else if (idx === 2) {
         su.resourceChanges.focus = 15;
         su.resourceChanges.focusReason = "Mind cleared by rest (+15)";

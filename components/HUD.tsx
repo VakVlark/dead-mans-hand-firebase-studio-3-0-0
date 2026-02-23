@@ -116,7 +116,7 @@ export const HUD: React.FC<HUDProps> = ({ state, onMercyEnding, onTimerExpired }
       {/* Main HUD Container */}
       <div 
         ref={containerRef}
-        className={`fixed top-12 right-6 z-40 flex flex-col items-end transition-opacity duration-300 md:opacity-100 md:pointer-events-none
+        className={`fixed top-12 right-6 z-40 flex flex-col items-end transition-opacity duration-300 md:opacity-100 md:pointer-events-auto
           ${isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}
         `}
       >
@@ -168,7 +168,7 @@ export const HUD: React.FC<HUDProps> = ({ state, onMercyEnding, onTimerExpired }
             )}
           </div>
 
-          {/* SOLVE BY — countdown timer */}
+          {/* SOLVE BY - countdown timer */}
           {state.config?.solveByTime && timeRemaining !== null && (
             <div className="mt-3 pt-2 border-t-2 border-dotted border-blood/40">
               <div className="text-ink-light font-sans font-bold text-[9px] uppercase tracking-widest mb-1">
@@ -187,14 +187,14 @@ export const HUD: React.FC<HUDProps> = ({ state, onMercyEnding, onTimerExpired }
                     onClick={onMercyEnding}
                     className="w-full py-2 px-3 bg-blood text-white font-typewriter font-bold text-[10px] uppercase tracking-widest border border-blood/60 hover:bg-blood/80 transition-colors"
                   >
-                    MERCY — SHOW ENDING
+                    MERCY - SHOW ENDING
                   </button>
                 </div>
               )}
             </div>
           )}
 
-          {/* TURNS LEFT — shown once warning has been triggered */}
+          {/* TURNS LEFT - shown once warning has been triggered */}
           {state.turnsWarningTriggered && state.config?.limits?.maxTurns && (
             <div className="mt-1 pt-1 border-t border-blood/30">
               <StatusLine
@@ -227,7 +227,7 @@ export const HUD: React.FC<HUDProps> = ({ state, onMercyEnding, onTimerExpired }
               <ul className="text-left space-y-1">
                 {state.inventory.map((item, i) => (
                   <li key={i} className="text-xs font-typewriter text-ink border-b border-ink-faint/20 pb-0.5">
-                    • {item}
+                    - {item}
                   </li>
                 ))}
               </ul>

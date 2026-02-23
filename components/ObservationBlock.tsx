@@ -11,7 +11,8 @@ const getStableRotation = (id: string) => {
   for (let i = 0; i < id.length; i++) {
     hash = ((hash * 31) + id.charCodeAt(i)) | 0;
   }
-  return ((Math.abs(hash) % 301) - 150) / 100;
+  // Random-looking but stable per card: 0..12 degrees.
+  return Math.abs(hash) % 13;
 };
 
 const ObservationBlockComponent: React.FC<ObservationBlockProps> = ({ id, text }) => {

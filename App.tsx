@@ -259,14 +259,14 @@ const App: React.FC = () => {
   };
 
   const handleTimerExpired = () => {
-      // Idempotent â€” safe to call even with stale closure state.
+      // Idempotent - safe to call even with stale closure state.
       // The id-based guard prevents duplicate entries.
       setLog(prev => {
           if (prev.some(e => e.id === 'timer-expired')) return prev;
           return [...prev, {
               id: 'timer-expired',
               type: MessageType.SYSTEM,
-              content: "It is important that you take a moment to read this now â€” you can complete the rest of the investigation on your own time afterwards.",
+              content: "It is important that you take a moment to read this now - you can complete the rest of the investigation on your own time afterwards.",
               metadata: { alertLevel: 'critical', label: 'YOUR TIME HAS EXPIRED' }
           }];
       });
@@ -620,10 +620,22 @@ const App: React.FC = () => {
       setLastDirectorNote(directorNote);
 
       if (response.suggestedActions) {
-        // Filter out any suggestions that were just used
-        const lowerCaseInput = inputText.toLowerCase();
-        const filteredSuggestions = response.suggestedActions.filter(s => s.toLowerCase() !== lowerCaseInput);
+        const lowerCaseInput = inputText.toLowerCase().trim();
+        const seen = new Set<string>();
+        const filteredSuggestions = response.suggestedActions
+          .map(s => s.trim())
+          .filter(s => s.length > 0)
+          .filter(s => s.toLowerCase() !== lowerCaseInput)
+          .filter(s => {
+            const lower = s.toLowerCase();
+            if (seen.has(lower)) return false;
+            seen.add(lower);
+            return true;
+          })
+          .slice(0, 2);
         setSuggestedActions(filteredSuggestions);
+      } else {
+        setSuggestedActions([]);
       }
 
       if (response.tokenUsage) {
@@ -769,6 +781,20 @@ const App: React.FC = () => {
           prevState.story.chapterId === 'chapter-intro' &&
           prevState.story.checkpointIndex === 0 &&
           nextState.story.checkpointIndex === 1;
+      const towelTreatmentIntent =
+          /\btowel\b/i.test(inputText) &&
+          /\b(use|wrap|bandage|bind|dress|press|compress|apply|stabiliz|treat|clean)\b/i.test(inputText);
+      const towelTreatmentNarrativeLanded =
+          /\b(bandag|stabiliz|wrapped|bound|compression|pressure|bleeding (?:slowed|stopped|eased)|towel (?:around|over|against))\b/i.test((narrativeText || '').toLowerCase()) ||
+          /\btowel\b.*\b(wound|injury|cut|blood)\b/i.test((narrativeText || '').toLowerCase());
+      const shouldForceBedTutorialHint =
+          prevState.story.chapterId === 'chapter-intro' &&
+          prevState.story.checkpointIndex === 1 &&
+          nextState.story.chapterId === 'chapter-intro' &&
+          nextState.story.checkpointIndex === 1 &&
+          !justAdvanced &&
+          towelTreatmentIntent &&
+          towelTreatmentNarrativeLanded;
 
       if (!injuryChanged && isIntroFirstReveal && nextState.currentInjury) {
           newEntries.push({
@@ -840,6 +866,14 @@ const App: React.FC = () => {
           else if (justAdvanced && prevState.story.checkpointIndex === 1) { // Advanced to CP 2
               newEntries.push({
                   id: `tut-3-${Date.now()}`,
+                  type: MessageType.TUTORIAL,
+                  content: "LIE DOWN ON THE BED TO REGAIN FOCUS."
+              });
+          }
+
+          if (shouldForceBedTutorialHint) {
+              newEntries.push({
+                  id: `tut-3-force-${Date.now()}`,
                   type: MessageType.TUTORIAL,
                   content: "LIE DOWN ON THE BED TO REGAIN FOCUS."
               });
@@ -1030,8 +1064,8 @@ const App: React.FC = () => {
                               {(() => {
                                   const remaining = DEMO_MAX_PLAYS - getDemoPlaysCount();
                                   return remaining > 0
-                                      ? `Trial Version â€¢ ${DEMO_TURN_LIMIT} Turns â€¢ ${remaining} attempt${remaining === 1 ? '' : 's'} remaining`
-                                      : 'No trials remaining â€” enter a Case ID below';
+                                      ? `Trial Version - ${DEMO_TURN_LIMIT} Turns - ${remaining} attempt${remaining === 1 ? '' : 's'} remaining`
+                                      : 'No trials remaining - enter a Case ID below';
                               })()}
                           </div>
                       </div>
@@ -1247,9 +1281,9 @@ const App: React.FC = () => {
                     <button
                         onClick={handleCloseMercyOverlay}
                         className="fixed top-4 right-4 z-[60] w-12 h-12 bg-blood text-white text-2xl font-bold rounded-full flex items-center justify-center hover:bg-blood/80 transition-colors shadow-lg"
-                        aria-label="Close â€” return to story"
+                        aria-label="Close - return to story"
                     >
-                        Ã—
+                        X
                     </button>
                     <EndingSequence
                         config={gameState.config}
