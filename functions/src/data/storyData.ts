@@ -11,7 +11,7 @@ export const STORY_CHAPTERS: Chapter[] = [
         title: "01:00 AM - Awakening",
         distance: "immediate",
         sceneSetting:
-          "Cold water, clothed body, King of Spades in hand, memory gone. Pain is present but not yet identified.",
+          "Cold water, clothed body, King of Spades in hand, memory gone. Pain is present but not yet identified. YOU MUST MENTION A PAIN COMING FROM THE GENERAL AREA OF YOUR WOUND",
         objective: "The protagonist understands the pain is serious and chooses to inspect it.",
         advanceCondition: "Advance only when the player explicitly examines the injury.",
         pacingRules: { minTurns: 1, noRush: true },
@@ -37,7 +37,7 @@ export const STORY_CHAPTERS: Chapter[] = [
         requiredCanon: [
           "Towel is visible and usable.",
           "Do not punish tutorial exploration with extra damage.",
-          "Successful wound stabilization grants health recovery."
+          "Successful wound stabilization grants +20 Health Recovery."
         ],
         optionalBeats: [
           { id: "intro-slip", tags: ["low_health"], beat: "[optional] A near-slip at the tub lip reminds them how weak they are." },
@@ -55,7 +55,7 @@ export const STORY_CHAPTERS: Chapter[] = [
         pacingRules: { minTurns: 1, noRush: true },
         requiredCanon: [
           "Bed is visible and reachable.",
-          "Rest restores focus.",
+          "Rest restores +15 FOCUS.",
           "This closes tutorial and transitions into full play."
         ],
         optionalBeats: [

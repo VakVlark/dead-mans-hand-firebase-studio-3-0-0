@@ -6,6 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { GamePhase, GameState, GeminiResponse, LogEntry } from "./types.js";
 import { STORY_CHAPTERS, getCurrentCheckpoint, getDynamicStatCap } from "./data/storyData.js";
+import { buildCharacterModule } from "./character.js";
 
 initializeApp();
 const db = getFirestore();
@@ -16,26 +17,6 @@ const RAW_SCENE_WINDOW_PAIRS = 25;
 const SCENE_SUMMARY_MAX_CHARS = 1000;
 const SCENE_RAW_MAX_PAIRS_STORED = 120;
 const STORY_SUMMARY_MAX_CHARS = 600;
-
-const NEGATIVE_WORDS = [
-  "Rhythmic",
-  "Ribs",
-  "A Sharp Reminder",
-  "Dust Bunnies",
-  "Jagged",
-  "Riot",
-  "Tough Room",
-  "Taste of Copper",
-  "Vibrates my teeth",
-  "Shivers down my spine",
-  "A chill runs down",
-  "I decide to",
-  "I proceed to",
-  "I begin to",
-  "Ozone",
-  "Eisenhower administration",
-  "Nixon administration"
-];
 
 const FALLBACK_START_WOUNDS = [
   "Bullet graze on left shoulder",
@@ -211,18 +192,6 @@ const buildCompactStateSnapshot = (state: GameState) => ({
     : null,
   solvedPuzzleIds: state.solvedPuzzleIds.slice(-20)
 });
-
-const getNarrativePosture = (state: GameState): string => {
-  const { health } = state.resources;
-  const name = state.identity.name || "pal";
-  if (health <= 30) {
-    return `POSTURE: DYING COMEDIAN. Brutal dark humor, high physical strain, uneven confidence, and body-as-broken-machine commentary.`;
-  }
-  if (health <= 60) {
-    return `POSTURE: BRUISED REALIST. Dry competence, practical tone, sardonic self-talk, pain-aware but controlled.`;
-  }
-  return `POSTURE: CONFIDENT OPERATOR. Sharp noir confidence with dark wit. You are ${name}, and ${name} acts decisively.`;
-};
 
 const serializeRawSceneWindow = (state: GameState): string => {
   const pairs = state.sceneRawLog.slice(-RAW_SCENE_WINDOW_PAIRS);
@@ -546,27 +515,6 @@ export const generateNextTurn = async (
       - keep resources unchanged.
       `;
 
-  const styleModule = `
-  STYLE:
-  - First-person hardboiled noir.
-  - Vary sentence structure and openings.
-  - Do not echo user command; execute, or react to it.
-  - Mix deadpan, bitter, sharp humor depending on condition.
-  - Keep the protagonist highly active, self-aware, and skeptical of their own logic under pressure.
-  - Rarely use third-person self-reference to the protagonist's own name for irony (never in consecutive turns).
-  - Keep humor diverse and surprising; avoid stock noir cliches and repeated punchlines.
-  FORBIDDEN PHRASES:
-  ${NEGATIVE_WORDS.map(word => `- "${word}"`).join("\n")}
-  `;
-
-  const antiRepetitionModule = `
-  ANTI-REPETITION:
-  - Scan RECENT LOG TAIL before writing.
-  - Do not repeat exact sentences from recent turns.
-  - Avoid repeating the same opening word or cadence in consecutive narrative outputs.
-  - Vary paragraph rhythm: alternate compact jabs and longer observational flow.
-  `;
-
   const suggestionsModule = `
   SUGGESTIONS:
   - Generate 2 UNIQUE and CREATIVE user inputs every non-tutorial, non-hint turn.
@@ -619,12 +567,10 @@ export const generateNextTurn = async (
   1) DIRECTOR: obey game state and gates.
   2) PROTAGONIST: first-person noir narrator.
 
-  TONE: ${getNarrativePosture(currentState)}
+  ${buildCharacterModule(currentState)}
   ${identityInstruction}
 
   ${outputContract}
-  ${styleModule}
-  ${antiRepetitionModule}
   ${suggestionsModule}
   ${mechanicsModule}
   ${sceneModule}
